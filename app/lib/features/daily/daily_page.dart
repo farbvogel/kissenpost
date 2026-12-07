@@ -1,0 +1,295 @@
+import 'package:flutter/material.dart';
+
+import '../../app/app_state.dart';
+import '../../design/theme.dart';
+import 'collection_page.dart';
+import 'meds.dart';
+import 'report_page.dart';
+import 'store.dart';
+
+const taskWhen = ['Heute', 'Morgen', 'Diese Woche', 'Ohne Termin'];
+const shopCats = ['Lebensmittel', 'Apotheke', 'Drogerie', 'Sonstiges'];
+
+int _byDate(Entry a, Entry b) {
+  final d = ((a.value['date'] as String?) ?? '').compareTo((b.value['date'] as String?) ?? '');
+  return d != 0 ? d : ((a.value['time'] as String?) ?? '').compareTo((b.value['time'] as String?) ?? '');
+}
+
+final eventsSpec = ListSpec(
+  title: 'Termine',
+  icon: Icons.event_outlined,
+  store: const CircleStore('events', notify: true),
+  addLabel: 'Termin eintragen',
+  empty: 'Noch keine Termine.',
+  fields: const [
+    FieldSpec('title', 'Was', FieldKind.text, hint: 'Hausarzt, Physio, Besuch', required: true),
+    FieldSpec('date', 'Tag', FieldKind.date),
+    FieldSpec('time', 'Uhrzeit', FieldKind.time),
+    FieldSpec('who', 'Wer kommt mit oder hilft', FieldKind.text),
+    FieldSpec('note', 'Notiz', FieldKind.multi),
+  ],
+  titleOf: (i) => (i['title'] as String?) ?? '',
+  subtitleOf: (s, i) => [
+    dateText(i['date']),
+    if (i['time'] != null) '${i['time']} Uhr',
+    if (i['who'] != null) 'mit ${i['who']}',
+    if (i['note'] != null) '\n${i['note']}',
+  ].join(' ').trim(),
+  doneKey: 'done',
+  sort: _byDate,
+);
+
+final tasksSpec = ListSpec(
+  title: 'Aufgaben',
+  icon: Icons.task_alt_outlined,
+  store: const CircleStore('tasks', notify: true),
+  addLabel: 'Aufgabe anlegen',
+  empty: 'Keine offenen Aufgaben.',
+  fields: const [
+    FieldSpec('title', 'Was ist zu tun', FieldKind.text, hint: 'Wäsche waschen, Rezept abholen', required: true),
+    FieldSpec('when', 'Wann', FieldKind.choice, options: taskWhen, initial: 'Ohne Termin'),
+  ],
+  titleOf: (i) => (i['title'] as String?) ?? '',
+  subtitleOf: (s, i) {
+    final taken = i['taken'] == true;
+    final by = i['taken_by'] as String?;
+    return [
+      (i['when'] as String?) ?? '',
+      if (taken) by == s.deviceId ? 'Du kümmerst dich' : '${s.nameOf(by)} kümmert sich',
+    ].where((t) => t.isNotEmpty).join(', ');
+  },
+  doneKey: 'done',
+  sort: (a, b) => taskWhen.indexOf((a.value['when'] as String?) ?? '').compareTo(taskWhen.indexOf((b.value['when'] as String?) ?? '')),
+  extra: (context, s, id, item) => [
+    if (item['taken'] != true)
+      OutlinedButton(
+        onPressed: () => s.submit([
+          {'k': 'claim', 'c': 'tasks', 'i': id, 'v': {'k': 'taken', 'v': true}},
+        ]),
+        child: const Text('Übernehme ich'),
+      ),
+  ],
+);
+
+final shopSpec = ListSpec(
+  title: 'Einkauf',
+  icon: Icons.shopping_basket_outlined,
+  store: const CircleStore('shop'),
+  addLabel: 'Auf die Liste',
+  empty: 'Die Einkaufsliste ist leer.',
+  fields: const [
+    FieldSpec('name', 'Was', FieldKind.text, hint: 'Haferflocken', required: true),
+    FieldSpec('qty', 'Menge', FieldKind.text, hint: '2 Packungen'),
+    FieldSpec('cat', 'Wo', FieldKind.choice, options: shopCats, initial: 'Lebensmittel'),
+    FieldSpec('urgent', 'Dringend', FieldKind.toggle),
+  ],
+  titleOf: (i) => [(i['name'] as String?) ?? '', if (i['qty'] != null) '(${i['qty']})'].join(' '),
+  subtitleOf: (s, i) => [(i['cat'] as String?) ?? '', if (i['urgent'] == true) 'Dringend'].where((t) => t.isNotEmpty).join(', '),
+  doneKey: 'done',
+  sort: (a, b) {
+    final u = (b.value['urgent'] == true ? 1 : 0) - (a.value['urgent'] == true ? 1 : 0);
+    return u != 0 ? u : shopCats.indexOf((a.value['cat'] as String?) ?? '').compareTo(shopCats.indexOf((b.value['cat'] as String?) ?? ''));
+  },
+);
+
+final medsSpec = ListSpec(
+  title: 'Medikamente',
+  icon: Icons.medication_outlined,
+  store: const CircleStore('meds'),
+  addLabel: 'Medikament eintragen',
+  empty: 'Noch keine Medikamente eingetragen.',
+  note: 'Kissenpost erinnert und dokumentiert nur. Dosis und Zeiten legt deine Ärztin oder dein Arzt fest.',
+  fields: const [
+    FieldSpec('name', 'Name', FieldKind.text, required: true),
+    FieldSpec('dose', 'Dosis', FieldKind.text, hint: '1 Tablette'),
+    FieldSpec('times', 'Uhrzeiten', FieldKind.times, hint: '08:00, 20:00', required: true),
+    FieldSpec('note', 'Hinweis', FieldKind.text, hint: 'Nach dem Essen'),
+  ],
+  titleOf: (i) => [(i['name'] as String?) ?? '', if (i['dose'] != null) '(${i['dose']})'].join(' '),
+  subtitleOf: (s, i) => [
+    ((i['times'] as List?) ?? const []).map((t) => '$t Uhr').join(', '),
+    if (i['note'] != null) i['note'] as String,
+  ].where((t) => t.isNotEmpty).join('\n'),
+  header: (context) => const MedsToday(),
+);
+
+final wikiSpec = ListSpec(
+  title: 'Wiki',
+  icon: Icons.menu_book_outlined,
+  store: const CircleStore('wiki'),
+  addLabel: 'Abschnitt anlegen',
+  empty: 'Hier steht, was Helfende wissen sollten: Besuchsregeln, was gut tut, was im Crash hilft.',
+  fields: const [
+    FieldSpec('title', 'Überschrift', FieldKind.text, hint: 'Im Crash', required: true),
+    FieldSpec('body', 'Text', FieldKind.multi, required: true),
+  ],
+  titleOf: (i) => (i['title'] as String?) ?? '',
+  subtitleOf: (s, i) => (i['body'] as String?) ?? '',
+  sort: (a, b) => ((a.value['title'] as String?) ?? '').toLowerCase().compareTo(((b.value['title'] as String?) ?? '').toLowerCase()),
+);
+
+String _noteSubtitle(AppState s, Item i) {
+  final at = (i['_cat'] as num?)?.toInt();
+  final d = at == null ? '' : dateText(dateKey(DateTime.fromMillisecondsSinceEpoch(at)));
+  final by = i['_cby'] as String?;
+  return [if (by != null) s.nameOf(by), d].where((t) => t.isNotEmpty).join(', ');
+}
+
+final notesSpec = ListSpec(
+  title: 'Notizen im Kreis',
+  icon: Icons.sticky_note_2_outlined,
+  store: const CircleStore('notes'),
+  addLabel: 'Notiz schreiben',
+  empty: 'Noch keine Notizen.',
+  note: 'Diese Notizen sehen alle im Kreis.',
+  fields: const [FieldSpec('text', 'Notiz', FieldKind.multi, required: true)],
+  titleOf: (i) => (i['text'] as String?) ?? '',
+  subtitleOf: _noteSubtitle,
+);
+
+final privateNotesSpec = ListSpec(
+  title: 'Private Notizen',
+  icon: Icons.lock_outline,
+  store: const LocalStore('private_notes'),
+  addLabel: 'Notiz schreiben',
+  empty: 'Noch keine privaten Notizen.',
+  note: 'Nur auf diesem Gerät. Niemand sonst kann sie lesen, sie werden nie gesendet.',
+  fields: const [FieldSpec('text', 'Notiz', FieldKind.multi, required: true)],
+  titleOf: (i) => (i['text'] as String?) ?? '',
+  subtitleOf: _noteSubtitle,
+);
+
+const diaryScales = [
+  ('erschoepfung', 'Erschöpfung'),
+  ('schmerz', 'Schmerz'),
+  ('fog', 'Brain Fog'),
+  ('ortho', 'Kreislauf im Stehen'),
+  ('schlaf', 'Schlaf'),
+];
+
+final diarySpec = ListSpec(
+  title: 'Tagebuch',
+  icon: Icons.auto_stories_outlined,
+  store: const LocalStore('diary'),
+  addLabel: 'Tag eintragen',
+  empty: 'Noch keine Einträge.',
+  note: 'Nur auf diesem Gerät. Der Kreis sieht dein Tagebuch nicht. Für jeden Tag gibt es einen Eintrag.',
+  fields: [
+    const FieldSpec('date', 'Tag', FieldKind.date),
+    for (final (key, label) in diaryScales)
+      FieldSpec(key, label, FieldKind.scale, hint: key == 'schlaf' ? '0 ist sehr schlecht, 10 ist sehr gut' : '0 ist keine, 10 ist sehr stark'),
+    const FieldSpec('pem', 'Verschlechterung nach Belastung (PEM)', FieldKind.toggle),
+    const FieldSpec('crash', 'Crash-Tag', FieldKind.toggle),
+    const FieldSpec('note', 'Notiz', FieldKind.multi),
+  ],
+  idOf: (v) => v['date']! as String,
+  titleOf: (i) => dateText(i['date']),
+  subtitleOf: (s, i) => [
+    [for (final (key, label) in diaryScales) '$label ${i[key] ?? 0}'].join(', '),
+    [if (i['pem'] == true) 'PEM', if (i['crash'] == true) 'Crash-Tag'].join(', '),
+    if (i['note'] != null) i['note'] as String,
+  ].where((t) => t.isNotEmpty).join('\n'),
+  sort: (a, b) => b.key.compareTo(a.key),
+);
+
+/// Übersicht aller Listen für den Alltag.
+class DailyPage extends StatelessWidget {
+  const DailyPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final c = context.kp;
+    final today = dateKey(DateTime.now());
+    int openCount(String coll) => s.items(coll).where((e) => e.value['done'] != true).length;
+    final eventsToday = s.items('events').where((e) => e.value['date'] == today && e.value['done'] != true).length;
+    final due = medsDue(s).length;
+
+    Widget tile(ListSpec spec, String info) => _HubTile(
+          icon: spec.icon,
+          title: spec.title,
+          info: info,
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CollectionPage(spec: spec))),
+        );
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        tile(eventsSpec, eventsToday == 0 ? 'Heute nichts' : '$eventsToday heute'),
+        tile(tasksSpec, '${openCount('tasks')} offen'),
+        tile(shopSpec, '${openCount('shop')} auf der Liste'),
+        tile(medsSpec, due == 0 ? 'Nichts fällig' : '$due fällig'),
+        tile(wikiSpec, 'Wissen für Helfende'),
+        tile(notesSpec, 'Für alle im Kreis'),
+        tile(privateNotesSpec, 'Nur auf diesem Gerät'),
+        if (s.role == Role.patient) ...[
+          tile(diarySpec, 'Nur auf diesem Gerät'),
+          _HubTile(
+            icon: Icons.description_outlined,
+            title: 'Arztbericht',
+            info: 'Zusammenfassung aus dem Tagebuch',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportPage())),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.lock_outline, size: 20, color: c.ink2),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Termine, Aufgaben, Einkauf, Medikamente, Wiki und Notizen im Kreis sehen alle Mitglieder. Verschlüsselt, der Server liest nichts mit.',
+              style: TextStyle(fontSize: 15, color: c.ink2, height: 1.3),
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
+class _HubTile extends StatelessWidget {
+  const _HubTile({required this.icon, required this.title, required this.info, required this.onTap});
+
+  final IconData icon;
+  final String title;
+  final String info;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.kp;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Semantics(
+        button: true,
+        label: '$title, $info',
+        excludeSemantics: true,
+        child: Material(
+          color: c.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.line)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(children: [
+                  Icon(icon, size: 30, color: c.ink),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                      Text(info, style: TextStyle(fontSize: 16, color: c.ink2)),
+                    ]),
+                  ),
+                  Icon(Icons.chevron_right, color: c.ink2),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

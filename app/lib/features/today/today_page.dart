@@ -5,6 +5,7 @@ import '../../app/app_state.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
+import '../daily/rest_page.dart';
 import '../onboarding/join_page.dart';
 
 const quickRequests = [
@@ -35,6 +36,15 @@ class TodayPage extends StatelessWidget {
         for (final inv in s.invites.where((i) => i['state'] == 'ready' || i['state'] == 'admitting')) _JoinRequestCard(invite: inv),
       if (patient) ...[
         const _SosCard(),
+        OutlinedButton.icon(
+          onPressed: () {
+            // "Der Kreis sieht, dass du ruhst": Status auf Ruhe, dann der dunkle Bildschirm
+            if (s.level != Level.ruhe && s.level != Level.crash) s.setLevel(Level.ruhe);
+            Navigator.push(context, MaterialPageRoute(builder: (_) => const RestPage()));
+          },
+          icon: const Icon(Icons.bedtime_outlined),
+          label: const Text('Ruhe-Bildschirm'),
+        ),
         const _StatusCard(editable: true),
         const _AskCard(),
       ] else

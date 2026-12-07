@@ -1,0 +1,212 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kissenpost/app/app_state.dart';
+import 'package:kissenpost/features/daily/daily_page.dart';
+import 'package:kissenpost/features/daily/meds.dart';
+import 'package:kissenpost/features/daily/report_page.dart';
+import 'package:kissenpost/features/daily/store.dart';
+import 'package:kissenpost/main.dart';
+
+import 'fake_core.dart';
+
+void main() {
+  Future<AppState> start(WidgetTester tester, FakeCore core) async {
+    tester.view.physicalSize = const Size(1200, 6000);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final state = AppState(core);
+    await tester.pumpWidget(KissenpostApp(state: state, sync: false));
+    await tester.pump();
+    await tester.tap(find.text('Alltag'));
+    await tester.pumpAndSettle();
+    return state;
+  }
+
+  test('Uhrzeiten werden verständlich gelesen', () {
+    expect(parseTimes('8, 20.30'), ['08:00', '20:30']);
+    expect(parseTimes('20:00 08:00 08:00'), ['08:00', '20:00']);
+    expect(parseTimes('25:00'), isNull);
+    expect(parseTimes('morgens'), isNull);
+    expect(parseTimes(''), isEmpty);
+  });
+
+  testWidgets('Aufgaben: anlegen, übernehmen, abhaken, löschen', (tester) async {
+    final core = FakeCore()..seedCircle();
+    final state = await start(tester, core);
+    await tester.tap(find.text('Aufgaben'));
+    await tester.pumpAndSettle();
+    expect(find.text('Keine offenen Aufgaben.'), findsOneWidget);
+    await tester.tap(find.text('Aufgabe anlegen'));
+    await tester.pumpAndSettle();
+    // Pflichtfeld
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bitte fülle „Was ist zu tun“ aus.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Rezept abholen');
+    await tester.tap(find.text('Morgen'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final task = state.items('tasks').single;
+    expect(task.value['title'], 'Rezept abholen');
+    expect(task.value['when'], 'Morgen');
+    expect(find.text('Rezept abholen'), findsOneWidget);
+
+    await tester.tap(find.text('Übernehme ich'));
+    await tester.pumpAndSettle();
+    expect(state.item('tasks', task.key)!['taken_by'], 'dev-me');
+    expect(find.text('Morgen, Du kümmerst dich'), findsOneWidget);
+
+    // Ändern behält, wer übernommen hat
+    await tester.tap(find.byTooltip('Rezept abholen ändern'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Rezept und Tabletten abholen');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.item('tasks', task.key)!['title'], 'Rezept und Tabletten abholen');
+    expect(state.item('tasks', task.key)!['taken_by'], 'dev-me');
+
+    await tester.tap(find.byTooltip('Rezept und Tabletten abholen abhaken'));
+    await tester.pumpAndSettle();
+    expect(state.item('tasks', task.key)!['done'], true);
+    expect(find.text('Erledigt'), findsOneWidget);
+
+    // Löschen nur nach Rückfrage
+    await tester.tap(find.byTooltip('Rezept und Tabletten abholen löschen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(state.items('tasks'), hasLength(1));
+    await tester.tap(find.byTooltip('Rezept und Tabletten abholen löschen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Löschen').last);
+    await tester.pumpAndSettle();
+    expect(state.items('tasks'), isEmpty);
+  });
+
+  testWidgets('Medikamente: Zeiten prüfen, heute als genommen eintragen', (tester) async {
+    final core = FakeCore()..seedCircle();
+    final state = await start(tester, core);
+    await tester.tap(find.text('Medikamente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Für heute ist nichts geplant.'), findsOneWidget);
+    await tester.tap(find.text('Medikament eintragen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'Magnesium');
+    await tester.enterText(find.byType(TextField).at(1), '1 Tablette');
+    await tester.enterText(find.byType(TextField).at(2), 'abends');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bitte gib Uhrzeiten so ein: 08:00, 20:00'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(2), '0:00, 23.59');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final med = state.items('meds').single;
+    expect(med.value['times'], ['00:00', '23:59']);
+    expect(dosesToday(state), hasLength(2));
+    expect(medsDue(state).first.time, '00:00', reason: '00:00 ist immer schon fällig');
+
+    await tester.tap(find.text('Genommen').first);
+    await tester.pumpAndSettle();
+    final log = state.items('medlog').single;
+    expect(log.key, '${med.key}_${dateKey(DateTime.now())}_0000');
+    expect(find.textContaining('eingetragen von Du'), findsOneWidget);
+    expect(medsDue(state).where((d) => d.time == '00:00'), isEmpty);
+    // Zurücknehmen
+    await tester.tap(find.byTooltip('Eintrag für Magnesium um 00:00 Uhr zurücknehmen'));
+    await tester.pumpAndSettle();
+    expect(state.items('medlog'), isEmpty);
+  });
+
+  testWidgets('Tagebuch bleibt auf dem Gerät, ein Eintrag je Tag', (tester) async {
+    final core = FakeCore()..seedCircle();
+    final state = await start(tester, core);
+    await tester.tap(find.text('Tagebuch'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tag eintragen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Erschöpfung mehr'));
+    await tester.tap(find.byTooltip('Erschöpfung mehr'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 von 10'), findsOneWidget);
+    await tester.tap(find.text('Crash-Tag: Nein'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final today = dateKey(DateTime.now());
+    final diary = state.local['diary'] as Map<String, dynamic>;
+    expect((diary[today] as Map)['erschoepfung'], 2);
+    expect((diary[today] as Map)['crash'], true);
+    expect(core.log.where((c) => c['cmd'] == 'submit'), isEmpty, reason: 'nichts davon geht an den Kreis');
+    expect(find.text('Heute'), findsWidgets);
+    // Zweiter Eintrag am selben Tag ersetzt den ersten
+    await tester.tap(find.text('Tag eintragen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Schmerz mehr'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect((state.local['diary'] as Map), hasLength(1));
+    expect(((state.local['diary'] as Map)[today] as Map)['schmerz'], 1);
+  });
+
+  test('Arztbericht rechnet nur mit Einträgen im Zeitraum', () {
+    final core = FakeCore()..seedCircle();
+    core.local['diary'] = <String, dynamic>{
+      '2026-12-01': <String, dynamic>{'date': '2026-12-01', 'erschoepfung': 8, 'schmerz': 4, 'fog': 6, 'ortho': 2, 'schlaf': 3, 'pem': true, 'crash': true, 'note': 'Nach Arzttermin'},
+      '2026-12-05': <String, dynamic>{'date': '2026-12-05', 'erschoepfung': 5, 'schmerz': 2, 'fog': 3, 'ortho': 2, 'schlaf': 6},
+      '2026-10-01': <String, dynamic>{'date': '2026-10-01', 'erschoepfung': 10, 'schmerz': 10, 'fog': 10, 'ortho': 10, 'schlaf': 0, 'crash': true},
+    };
+    core.remote('dev-me', {'k': 'put', 'c': 'meds', 'i': 'm1', 'v': {'name': 'Magnesium', 'dose': '1 Tablette', 'times': ['08:00', '20:00']}});
+    final state = AppState(core);
+    final text = buildReport(state, 14, now: DateTime(2026, 12, 7));
+    expect(text, contains('Zeitraum: 24.11.2026 bis 07.12.2026 (14 Tage)'));
+    expect(text, contains('Einträge: 2'));
+    expect(text, contains('Erschöpfung: 6,5 (höchster Wert 8)'));
+    expect(text, contains('Schlaf: 4,5 (höchster Wert 6)'));
+    expect(text, contains('Crash-Tage: 1'));
+    expect(text, contains('(PEM): 1'));
+    expect(text, contains('Magnesium, 1 Tablette, 08:00 und 20:00 Uhr'));
+    expect(text, contains('Nach Arzttermin'));
+    expect(text, isNot(contains('01.10.2026')));
+    expect(buildReport(state, 180, now: DateTime(2026, 12, 7)), contains('Einträge: 3'));
+    expect(buildReport(AppState(FakeCore()..seedCircle()), 14), contains('keine Einträge'));
+  });
+
+  testWidgets('Pflegende sehen kein Tagebuch, der Notruf steht auch auf Unterseiten', (tester) async {
+    final core = FakeCore(me: 'dev-ben', admin: false)..seedCircle(role: 'carer', name: 'Ben');
+    core.addMember('dev-mia', 'Mia', role: 'patient');
+    final state = await start(tester, core);
+    expect(find.text('Tagebuch'), findsNothing);
+    expect(find.text('Arztbericht'), findsNothing);
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    core.remote('dev-mia', {'k': 'put', 'c': 'sos', 'i': 's1', 'v': {'active': true}});
+    state.reload();
+    await tester.pumpAndSettle();
+    expect(find.text('Notruf von Mia'), findsOneWidget);
+    expect(find.text('Ich komme'), findsOneWidget);
+  });
+
+  testWidgets('Größte Textstufe: Alltag und Formulare laufen nicht über', (tester) async {
+    final core = FakeCore()..seedCircle();
+    core.local['scale'] = 3;
+    tester.view.physicalSize = const Size(640, 12000);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final state = AppState(core);
+    await tester.pumpWidget(KissenpostApp(state: state, sync: false));
+    await tester.pump();
+    await tester.tap(find.text('Alltag'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final spec in [eventsSpec, shopSpec, medsSpec, diarySpec]) {
+      await tester.tap(find.text(spec.title));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(spec.addLabel));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: spec.title);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+  });
+}

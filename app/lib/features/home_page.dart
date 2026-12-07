@@ -6,6 +6,7 @@ import '../design/theme.dart';
 import '../design/tokens.dart';
 import 'chat/chat_page.dart';
 import 'circle/circle_page.dart';
+import 'daily/daily_page.dart';
 import 'settings/settings_page.dart';
 import 'today/today_page.dart';
 
@@ -33,7 +34,7 @@ class _HomePageState extends State<HomePage> {
         HapticFeedback.vibrate();
       }
     }
-    const titles = ['Heute', 'Chat', 'Kreis', 'Einstellungen'];
+    const titles = ['Heute', 'Alltag', 'Chat', 'Kreis', 'Einstellungen'];
     return Scaffold(
       appBar: AppBar(
         title: Text(_tab == 0 ? s.circleName : titles[_tab], style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -53,30 +54,75 @@ class _HomePageState extends State<HomePage> {
       body: SafeArea(
         child: Column(
           children: [
-            for (final e in sos) _SosBanner(id: e.key, sos: e.value),
+            const SosBanners(),
             Expanded(
               child: switch (_tab) {
                 0 => const TodayPage(),
-                1 => const ChatPage(),
-                2 => const CirclePage(),
+                1 => const DailyPage(),
+                2 => const ChatPage(),
+                3 => const CirclePage(),
                 _ => const SettingsPage(),
               },
             ),
           ],
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        backgroundColor: c.surface,
-        indicatorColor: c.surface2,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Heute'),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chat'),
-          NavigationDestination(icon: Icon(Icons.group_outlined), label: 'Kreis'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Mehr'),
-        ],
+      // Die Leiste wächst nur begrenzt mit der Textgröße, damit fünf Bereiche nebeneinander passen
+      bottomNavigationBar: MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2)),
+        child: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          backgroundColor: c.surface,
+          indicatorColor: c.surface2,
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.today_outlined), label: 'Heute'),
+            NavigationDestination(icon: Icon(Icons.event_note_outlined), label: 'Alltag'),
+            NavigationDestination(icon: Icon(Icons.chat_bubble_outline), label: 'Chat'),
+            NavigationDestination(icon: Icon(Icons.group_outlined), label: 'Kreis'),
+            NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Mehr'),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// Alle aktiven Notrufe. Steht auf jeder Seite ganz oben, auch in den Unterseiten.
+class SosBanners extends StatelessWidget {
+  const SosBanners({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [for (final e in s.activeSos) _SosBanner(id: e.key, sos: e.value)],
+    );
+  }
+}
+
+/// Rahmen für Unterseiten: Titel, Zurück und der Notruf-Hinweis.
+class KpPage extends StatelessWidget {
+  const KpPage({super.key, required this.title, required this.child, this.action});
+
+  final String title;
+  final Widget child;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.kp;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+        backgroundColor: c.bg,
+        surfaceTintColor: Colors.transparent,
+      ),
+      body: SafeArea(
+        child: Column(children: [const SosBanners(), Expanded(child: child)]),
+      ),
+      bottomNavigationBar: action == null ? null : SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 12), child: action)),
     );
   }
 }

@@ -48,7 +48,7 @@ class FakeCore implements Core {
         coll[id] = {...v, '_cby': by, '_cat': t, '_by': by, '_at': t, if (seq) '_seq': t};
       case 'patch':
         final item = (coll[id] as Map<String, dynamic>?) ?? {'_cby': by, '_cat': t};
-        coll[id] = {...item, ...v, '_by': by, '_at': t};
+        coll[id] = {...item, ...v, '_by': by, '_at': t}..removeWhere((_, value) => value == null);
       case 'claim':
         final item = coll[id] as Map<String, dynamic>?;
         final k = v['k'] as String;
