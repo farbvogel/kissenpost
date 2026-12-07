@@ -237,7 +237,17 @@ void main() {
       await ben.round();
       await cem.round();
     }
-    expect(ben.state.vaultReady, isTrue);
+    expect(
+      ben.state.vaultReady,
+      isTrue,
+      reason: 'Mia: Einladungen ${mia.state.vault?.invites.map((i) => '${i['state']}/${i['posted']}/${i['qr_verified']}/${i['error']}').toList()}, '
+          'Geräte ${mia.state.vault?.devices.length}, abgelegt ${mia.state.coll('vaultinv').keys.length}, '
+          'vertraut ${mia.state.trustedDevices.length}, offline ${mia.state.offline}/${mia.state.vault?.offline}. '
+          'Ben: Eintrag ${ben.state.me?.keys.toList()}, Speicher ${ben.state.vault != null}, Beitritt ${ben.state.vault?.join}, '
+          'im Bereich ${ben.state.vault?.inCircle}, frisch ${ben.state.vault?.circle?['fresh']}, Verwaltung ${ben.state.vault?.admins.length}, '
+          'gemerkt ${ben.state.local['vault_owner'] == ben.state.vaultOwner}, versucht ${ben.state.vault?.local['tried'] != null}, '
+          'offline ${ben.state.offline}/${ben.state.vault?.offline}',
+    );
     expect(ben.state.vItems('meds').single.value['name'], 'Magnesium');
     expect(ben.state.nameOf(ben.state.vItems('meds').single.value['_cby'] as String?), 'Mia');
     expect(ben.state.items('meds'), isEmpty, reason: 'im Pflegekreis steht davon nichts');

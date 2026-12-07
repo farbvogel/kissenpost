@@ -122,6 +122,7 @@ void main() {
   testWidgets('Tagebuch bleibt auf dem Gerät, ein Eintrag je Tag', (tester) async {
     final core = FakeCore()..seedCircle();
     final state = await start(tester, core);
+    final sentBefore = core.log.where((c) => c['cmd'] == 'submit').length;
     await tester.tap(find.text('Tagebuch'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tag eintragen'));
@@ -138,7 +139,8 @@ void main() {
     final diary = state.local['diary'] as Map<String, dynamic>;
     expect((diary[today] as Map)['erschoepfung'], 2);
     expect((diary[today] as Map)['crash'], true);
-    expect(core.log.where((c) => c['cmd'] == 'submit'), isEmpty, reason: 'nichts davon geht an den Kreis');
+    expect(core.log.where((c) => c['cmd'] == 'submit'), hasLength(sentBefore), reason: 'nichts davon geht an den Kreis');
+    expect(state.vault!.items('diary'), isEmpty, reason: 'auch nicht an Vertraute, solange nicht geteilt');
     expect(find.text('Heute'), findsWidgets);
     // Zweiter Eintrag am selben Tag ersetzt den ersten
     await tester.tap(find.text('Tag eintragen'));
