@@ -2,10 +2,15 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 # Versionen sind festgeschrieben: Cargo.lock, Image-Digests und Action-Commits.
 # Erzeugen und erneuern mit tool/pin.sh, Updates schlägt Dependabot vor.

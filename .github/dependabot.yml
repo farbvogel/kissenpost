@@ -1,20 +1,36 @@
 version: 2
+# Ein gebündelter Vorschlag je Bereich und Monat. Sicherheitsupdates kommen unabhängig davon sofort
+# (Settings, Advanced Security, Dependabot security updates einschalten).
 updates:
   - package-ecosystem: cargo
     directory: /core
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 1
+    groups: { alle: { patterns: ["*"] } }
   - package-ecosystem: cargo
     directory: /server
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 1
+    groups: { alle: { patterns: ["*"] } }
   - package-ecosystem: docker
     directory: /server
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 1
   - package-ecosystem: docker-compose
     directory: /deploy
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 1
+    ignore:
+      # Hauptversionen der Datenbank nie automatisch: braucht eine Datenmigration
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 1
+    groups: { alle: { patterns: ["*"] } }
   - package-ecosystem: pub
     directory: /app
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 1
+    groups: { alle: { patterns: ["*"] } }

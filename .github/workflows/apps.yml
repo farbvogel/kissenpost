@@ -1,7 +1,7 @@
 # Baut die Apps für Android und iPhone in der Cloud (kein Mac nötig).
 # Anleitung: docs/APPS_BAUEN.md, Abschnitt "Ohne eigenen Mac: Bauen mit GitHub".
 #
-# Start: GitHub, Reiter "Actions", "Apps bauen", "Run workflow". Oder ein Tag v* pushen (z. B. v0.1.0).
+# Start: GitHub, Reiter "Actions", "Apps bauen", "Run workflow". Oder: git push origin main:bauen
 # Ergebnis: unten auf der Seite des Laufs unter "Artifacts" (APK, AAB, IPA).
 #
 # Einstellungen im Repo (Settings, Secrets and variables, Actions):
@@ -22,11 +22,14 @@ name: Apps bauen
 on:
   workflow_dispatch:
     inputs:
-      testflight:
-        description: "iPhone-Version direkt zu TestFlight hochladen"
-        type: boolean
-        default: false
+      iphone:
+        description: "iPhone: adhoc = Datei für eingetragene Geräte, testflight = Upload zu TestFlight"
+        type: choice
+        options: [adhoc, testflight, beides]
+        default: adhoc
   push:
+    # Jeder Push auf den Zweig "bauen" baut beide Apps: git push origin main:bauen
+    branches: [bauen]
     tags: ["v*"]
 
 permissions:
@@ -157,21 +160,30 @@ jobs:
             -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic "${AUTH[@]}" archive | tail -n 40
           test -d "$RUNNER_TEMP/Runner.xcarchive"
-          for dest in export ${{ inputs.testflight && 'upload' || '' }}; do
+          MODE="${{ inputs.iphone || 'adhoc' }}"
+          export_ipa() { # Methode, Ziel, Ordner
             cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>$dest</string>
+            <key>method</key><string>$1</string>
+            <key>destination</key><string>$2</string>
             <key>signingStyle</key><string>automatic</string>
             <key>teamID</key><string>$TEAM</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
             xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
-              -exportPath "$RUNNER_TEMP/ipa" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" "${AUTH[@]}" | tail -n 20
-          done
+              -exportPath "$RUNNER_TEMP/$3" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" "${AUTH[@]}" | tail -n 20
+          }
+          mkdir -p "$RUNNER_TEMP/ipa"
+          if [ "$MODE" = adhoc ] || [ "$MODE" = beides ]; then
+            # Ad-hoc: läuft nur auf iPhones, die im Apple-Entwicklerkonto unter "Devices" eingetragen sind
+            export_ipa release-testing export ipa
+          fi
+          if [ "$MODE" = testflight ] || [ "$MODE" = beides ]; then
+            export_ipa app-store-connect upload upload
+          fi
           ls -la "$RUNNER_TEMP/ipa"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -179,7 +191,7 @@ jobs:
         with:
           name: kissenpost-ios-${{ github.run_number }}
           path: ${{ runner.temp }}/ipa/*.ipa
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Schlüssel entfernen
