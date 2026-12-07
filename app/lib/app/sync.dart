@@ -114,10 +114,14 @@ class SyncService {
         break;
       }
     }
-    final events = ((_core.call({'cmd': 'events'}) as List?) ?? const []).cast<Map<String, dynamic>>();
-    state.offline = failed;
-    state.reload();
-    if (events.isNotEmpty) onEvents?.call(events);
+    try {
+      final events = ((_core.call({'cmd': 'events'}) as List?) ?? const []).cast<Map<String, dynamic>>();
+      state.offline = failed;
+      state.reload();
+      if (events.isNotEmpty) onEvents?.call(events);
+    } on CoreException {
+      // Kern gerade nicht offen (z. B. beim Zurücksetzen): nichts zu melden
+    }
   }
 
   Future<(int, Object?)> _send(String base, Map<String, dynamic> request) async {

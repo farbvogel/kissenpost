@@ -56,5 +56,6 @@ pin_action subosito/flutter-action v2
 pin_action actions/setup-java v4
 pin_action actions/upload-artifact v4
 pin_action actions/download-artifact v4
+pin_action ReactiveCircus/android-emulator-runner v2
 
 echo "Fertig. Bitte prüfen und einchecken:  git diff && git add -A && git commit -m 'Versionen festschreiben'"
