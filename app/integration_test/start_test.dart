@@ -50,8 +50,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(2), 'https://relay.invalid');
     await tester.ensureVisible(find.text('Kreis anlegen'));
     await tester.tap(find.text('Kreis anlegen'));
-    await waitFor(tester, find.text('Offene Bitten'));
-    expect(find.byType(SosButton), findsOneWidget);
+    await waitFor(tester, find.byType(SosButton));
 
     // Der Kreis existiert im Kern (MLS-Gruppe angelegt), auch ohne Verbindung zum Relay
     final state = AppScope.of(tester.element(find.byType(SosButton)));
@@ -61,7 +60,9 @@ void main() {
     expect(state.devices, [state.deviceId]);
 
     // Eine Bitte bleibt offline erhalten und wartet auf den Versand
-    await tester.ensureVisible(find.text('Wasser bitte'));
+    // Die Karte liegt weiter unten: Die Liste baut sie erst beim Scrollen auf
+    await tester.scrollUntilVisible(find.text('Wasser bitte'), 250, scrollable: find.byType(Scrollable).first);
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Wasser bitte'));
     await tester.pump(const Duration(milliseconds: 500));
     expect(state.openRequests.single.value['text'], 'Wasser bitte');
