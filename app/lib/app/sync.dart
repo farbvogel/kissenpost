@@ -20,7 +20,7 @@ class SyncService {
     ..idleTimeout = const Duration(seconds: 30);
 
   Timer? _timer;
-  bool _running = false;
+  Future<void>? _current;
   bool _again = false;
   bool _active = false;
 
@@ -66,20 +66,27 @@ class SyncService {
     _schedule();
   }
 
-  /// Arbeitet ab, was der Kern gerade senden möchte.
-  Future<void> kick() async {
-    if (_running) {
+  /// Arbeitet ab, was der Kern gerade senden möchte. Läuft schon ein Durchgang, wird danach
+  /// noch einer angehängt, und der Aufrufer wartet auf beide.
+  Future<void> kick() {
+    final running = _current;
+    if (running != null) {
       _again = true;
-      return;
+      return running;
     }
-    _running = true;
+    final run = _run();
+    _current = run;
+    return run;
+  }
+
+  Future<void> _run() async {
     try {
       do {
         _again = false;
         await _pump();
       } while (_again);
     } finally {
-      _running = false;
+      _current = null;
     }
   }
 

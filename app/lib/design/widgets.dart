@@ -109,9 +109,15 @@ class _SosButtonState extends State<SosButton> with SingleTickerProviderStateMix
       }
     });
 
-  void _start() => _c.forward(from: 0);
+  Offset? _down;
+
+  void _start(Offset position) {
+    _down = position;
+    _c.forward(from: 0);
+  }
 
   void _cancel() {
+    _down = null;
     if (_c.status != AnimationStatus.completed) _c.reset();
   }
 
@@ -131,10 +137,16 @@ class _SosButtonState extends State<SosButton> with SingleTickerProviderStateMix
       onLongPressHint: 'Notruf senden',
       onLongPress: widget.onTriggered,
       excludeSemantics: true,
-      child: GestureDetector(
-        onTapDown: (_) => _start(),
-        onTapUp: (_) => _cancel(),
-        onTapCancel: _cancel,
+      // Rohe Zeigerereignisse statt Tipp-Erkennung: Ein leichtes Zittern oder die Liste dahinter
+      // bricht das Halten nicht ab. Erst wer den Finger deutlich wegzieht (Scrollen), bricht ab.
+      child: Listener(
+        onPointerDown: (e) => _start(e.position),
+        onPointerMove: (e) {
+          final down = _down;
+          if (down != null && (e.position - down).distance > kpSosSlop) _cancel();
+        },
+        onPointerUp: (_) => _cancel(),
+        onPointerCancel: (_) => _cancel(),
         child: AnimatedBuilder(
           animation: _c,
           builder: (context, _) => Container(

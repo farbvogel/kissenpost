@@ -99,4 +99,7 @@ const List<double> kpTextScales = [1.0, 21 / 18, 24 / 18, 28 / 18];
 
 const double kpMinTouch = 50;
 const Duration kpSosHold = Duration(milliseconds: 2000);
+
+/// So weit darf der Finger beim Halten des Notrufs wandern, bevor es als Scrollen gilt.
+const double kpSosSlop = 32;
 const Duration kpAckOverlay = Duration(milliseconds: 950);

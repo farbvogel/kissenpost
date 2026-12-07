@@ -31,6 +31,28 @@ void main() {
     expect(fired, 0);
   });
 
+  testWidgets('Zittern bricht den Notruf nicht ab, Wegziehen schon', (tester) async {
+    var fired = 0;
+    await tester.pumpWidget(wrap(SosButton(onTriggered: () => fired++)));
+    final center = tester.getCenter(find.byType(SosButton));
+    final g = await tester.startGesture(center);
+    await tester.pump();
+    await g.moveBy(const Offset(6, -5));
+    await tester.pump(const Duration(milliseconds: 1000));
+    await g.moveBy(const Offset(-9, 7));
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(fired, 1);
+    await g.up();
+
+    final g2 = await tester.startGesture(center);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await g2.moveBy(const Offset(0, 60));
+    await tester.pump(const Duration(milliseconds: 2000));
+    await g2.up();
+    expect(fired, 1, reason: 'Wegziehen (Scrollen) bricht ab');
+  });
+
   test('Alle Farbschemas haben jede Statusfarbe', () {
     for (final t in kpThemes.values) {
       expect(t.status.keys.toSet(), Level.values.toSet());
