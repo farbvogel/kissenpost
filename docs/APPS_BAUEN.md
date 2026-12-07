@@ -215,13 +215,17 @@ Voraussetzung: Apple Developer Program (**B1**).
 
 ### D6. Installationsseite: so kommt die App auf die Handys
 Nach jedem Lauf liegt unter **Artifacts** das Paket `kissenpost-install-NR`. Es enthält eine kleine Seite mit zwei Knöpfen (iPhone, Android) und die beiden App-Dateien.
-1. Einmalig im Repo die Variable `RELAY_URL` setzen (**Settings**, **Secrets and variables**, **Actions**, **Variables**): `https://relay.DEINEDOMAIN.de`. Sie steht dann auch als Vorgabe in der Einrichtung der App.
-2. Paket herunterladen und entpacken. Den Inhalt auf den Server kopieren (auf deinem Computer, im entpackten Ordner):
+1. Paket herunterladen und entpacken. Den Inhalt auf den Server kopieren (auf deinem Computer, im entpackten Ordner; ohne iPhone-Version fehlen `manifest.plist` und `kissenpost.ipa`):
    ```bash
    scp index.html manifest.plist kissenpost.ipa kissenpost.apk kp@IPV4-DEINES-SERVERS:~/kissenpost/deploy/install/
    ```
-3. Den Link `https://relay.DEINEDOMAIN.de/install/` weitergeben. Auf dem iPhone in **Safari** öffnen und „Auf dem iPhone installieren“ tippen, auf Android „Für Android herunterladen“.
-4. Neue Version: neu bauen, die vier Dateien erneut hochladen, auf den Handys denselben Link noch einmal öffnen.
+2. Auf dem Server die eigene Adresse in die Seite einsetzen lassen:
+   ```bash
+   cd ~/kissenpost/deploy && ./install_seite.sh
+   ```
+   Das Paket von GitHub enthält nur einen Platzhalter. So steht die Adresse deines Servers weder im öffentlichen Repo noch in den Protokollen noch in den App-Dateien.
+3. Den Link `https://relay.DEINEDOMAIN.de/install/` weitergeben, zusammen mit der Server-Adresse `https://relay.DEINEDOMAIN.de` für die Einrichtung in der App. Auf dem iPhone in **Safari** öffnen und „Auf dem iPhone installieren“ tippen, auf Android „Für Android herunterladen“.
+4. Neue Version: neu bauen, die Dateien erneut hochladen, `./install_seite.sh` erneut ausführen, auf den Handys denselben Link noch einmal öffnen.
 
 Die Seite ist nicht geheim, aber auch nicht verlinkt. Die iPhone-Datei läuft nur auf eingetragenen Geräten. In den Apps stecken keine Schlüssel oder Daten.
 

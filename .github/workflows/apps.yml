@@ -6,7 +6,9 @@
 #
 # Einstellungen im Repo (Settings, Secrets and variables, Actions):
 #   Variable  APP_ORG                      z. B. de.deinname  -> App-Kennung de.deinname.kissenpost
-#   Variable  RELAY_URL                    z. B. https://relay.deinedomain.de (Vorgabe in der Einrichtung, optional)
+#   Die Adresse des eigenen Servers steht bewusst nirgends im Repo, in den Protokollen oder in der App.
+#   Sie wird bei der Einrichtung in der App eingetippt und auf dem Server in die Installationsseite
+#   eingesetzt (deploy/install_seite.sh).
 #   Android (ohne diese Secrets wird mit einem Test-Schlüssel signiert, nur für erste Tests):
 #   Secret    ANDROID_KEYSTORE_BASE64      base64 der Datei kissenpost-upload.jks
 #   Secret    ANDROID_KEYSTORE_PASSWORD
@@ -109,10 +111,9 @@ jobs:
 
       - name: Bauen
         env:
-          RELAY_URL: ${{ vars.RELAY_URL }}
         run: |
-          flutter build apk --release --build-number=${{ github.run_number }} --dart-define=RELAY_URL="$RELAY_URL"
-          flutter build appbundle --release --build-number=${{ github.run_number }} --dart-define=RELAY_URL="$RELAY_URL"
+          flutter build apk --release --build-number=${{ github.run_number }}
+          flutter build appbundle --release --build-number=${{ github.run_number }}
           # Der Kern muss in der APK stecken, sonst startet die App nicht
           unzip -l build/app/outputs/flutter-apk/app-release.apk > "$RUNNER_TEMP/inhalt.txt"
           grep libkissenpost_core.so "$RUNNER_TEMP/inhalt.txt"
@@ -159,10 +160,9 @@ jobs:
 
       - name: Flutter-Teil bauen (ohne Signatur)
         env:
-          RELAY_URL: ${{ vars.RELAY_URL }}
         run: |
           if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
-          flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=RELAY_URL="$RELAY_URL"
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
           # Der Kern muss im Programm stecken, sonst startet die App nicht
           nm -gU build/ios/iphoneos/Runner.app/Frameworks/kissenpost_core.framework/kissenpost_core > "$RUNNER_TEMP/symbole.txt"
           grep -q kp_call "$RUNNER_TEMP/symbole.txt"
@@ -247,15 +247,15 @@ jobs:
           path: teile
       - name: Seite bauen
         env:
-          RELAY_URL: ${{ vars.RELAY_URL }}
           RUN: ${{ github.run_number }}
         run: |
           mkdir -p install
           cp "$(find teile -name 'app-release.apk' | head -n1)" install/kissenpost.apk
           IPA="$(find teile -name '*.ipa' | head -n1 || true)"
-          BASE="${RELAY_URL%/}/install"
+          # Platzhalter statt Adresse: deploy/install_seite.sh setzt auf dem Server die eigene Adresse ein
+          BASE="https://__ADRESSE__/install"
           IOS_BLOCK='<p class="hint">Die iPhone-Version ist in diesem Paket nicht enthalten (Apple-Schlüssel fehlen noch).</p>'
-          if [ -n "$IPA" ] && [ -n "$RELAY_URL" ]; then
+          if [ -n "$IPA" ]; then
             cp "$IPA" install/kissenpost.ipa
             cat > install/manifest.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
@@ -276,10 +276,6 @@ jobs:
           </dict></plist>
           PLIST
             IOS_BLOCK="<a class=\"btn\" href=\"itms-services://?action=download-manifest&amp;url=$BASE/manifest.plist\">Auf dem iPhone installieren</a><p class=\"hint\">Nur auf iPhones, die für diese Testversion eingetragen sind. Nach dem Tippen erscheint die App auf dem Home-Bildschirm.</p>"
-          elif [ -n "$IPA" ]; then
-            cp "$IPA" install/kissenpost.ipa
-            IOS_BLOCK='<p class="hint">Für die Installation auf dem iPhone fehlt die Repo-Variable RELAY_URL. Bitte setzen und neu bauen.</p>'
-            echo "::warning::Repo-Variable RELAY_URL fehlt: iPhone-Installation über die Seite geht erst, wenn sie gesetzt ist."
           fi
           cat > install/index.html <<HTML
           <!doctype html>

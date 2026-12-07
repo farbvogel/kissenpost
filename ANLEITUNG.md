@@ -45,12 +45,13 @@ Am Ende muss `check.sh` überall `OK` zeigen.
 | Art | Name | Wert | Wofür |
 |---|---|---|---|
 | Variable | `APP_ORG` | z. B. `de.deinname` | App-Kennung (ist gesetzt) |
-| Variable | `RELAY_URL` | `https://relay.DEINEDOMAIN.de` | Vorgabe in der App und Installationsseite |
 | Secret | `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` | siehe `docs/APPS_BAUEN.md` D4 | iPhone-App signieren |
 | Secret | `GOOGLE_SERVICES_JSON` | siehe D7 | Push auf Android |
 | Secret | `ANDROID_KEYSTORE_BASE64` und drei weitere | siehe D3 | eigene Android-Signatur (empfohlen vor dem Weitergeben) |
 
 Dazu bei Apple: App-Kennung anlegen und die iPhones eintragen (D4, Punkte 1 und 6).
+
+**Die Adresse deines Servers trägst du nirgends bei GitHub ein.** Das Repo ist öffentlich, die Adresse soll es nicht sein. Jede Person tippt sie bei der Einrichtung der App einmal ein (Feld „Server-Adresse“). Gib sie zusammen mit dem Installationslink weiter.
 
 ### 3. Push auf dem Server einschalten
 `deploy/SERVER_EINRICHTEN.md`, Schritt 11: Push-Schlüssel von Apple (`apns.p8`) und Dienstkonto von Firebase (`fcm.json`) hochladen, `.env` ergänzen. `APNS_TOPIC` ist deine App-Kennung, z. B. `de.deinname.kissenpost`.
