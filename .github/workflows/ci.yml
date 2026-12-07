@@ -88,10 +88,38 @@ jobs:
   app:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: app, shell: bash } }
+    services:
+      # Für test/native_e2e_test.dart: Dart, echter Rust-Kern und echter Relay zusammen
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kissenpost
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: kp_app
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kissenpost -d kp_app"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { channel: stable, cache: true }
       - run: if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test
+      - name: Relay und Rust-Kern für den Ende-zu-Ende-Test
+        working-directory: .
+        env:
+          DATABASE_URL: postgres://kissenpost:test@127.0.0.1:5432/kp_app
+          BIND: 127.0.0.1:8088
+          BLOB_DIR: /tmp/kp-blobs
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          tool/build_core.sh host
+          (cd server && cargo build --locked)
+          nohup server/target/debug/kissenpost-relay > /tmp/relay.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8088/v1/health && break; sleep 1; done
+      - name: Tests
+        env:
+          KP_CORE_LIB: ${{ github.workspace }}/core/target/debug/libkissenpost_core.so
+          RELAY_URL: http://127.0.0.1:8088
+        run: flutter test

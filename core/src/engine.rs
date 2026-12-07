@@ -1658,9 +1658,10 @@ impl Engine {
         let circle = self.p.circle.as_ref().map(|c| {
             // Eigene, noch nicht bestätigte Änderungen sofort zeigen
             let mut doc = c.doc.clone();
-            for ops in c.sent.values() {
+            // Vom Relay angenommen (mit Platz in der Reihenfolge), aber noch nicht abgeholt
+            for (seq, ops) in &c.sent {
                 for op in ops {
-                    doc.apply(op, &self.p.device_id, 0);
+                    doc.apply(op, &self.p.device_id, *seq);
                 }
             }
             for o in &c.outbox {
