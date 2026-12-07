@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: core, shell: bash } }
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -39,7 +39,7 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://kissenpost:test@127.0.0.1:5432/kp_test
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: app, shell: bash } }
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with: { channel: stable, cache: true }
       - run: if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
