@@ -161,7 +161,7 @@ class _RestorePageState extends State<RestorePage> {
   }
 
   void _restore(AppState s) {
-    final words = _words.text.trim().split(RegExp(r'[\s,.;]+')).where((w) => w.isNotEmpty).join(' ');
+    final words = _words.text.trim().split(RegExp(r'[\s,.;]+')).where((w) => w.isNotEmpty).map((w) => w.toLowerCase()).join(' ');
     try {
       s.core.call({'cmd': 'backup_check', 'words': words});
       widget.restore(_file!, words);

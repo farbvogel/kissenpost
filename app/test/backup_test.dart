@@ -105,7 +105,7 @@ void main() {
     await tester.enterText(find.byType(TextField), ' Apfel birne, dach eimer feder gabel\nhafen insel jacke kanne lampe mauer ');
     await tester.tap(find.text('Einspielen'));
     await tester.pumpAndSettle();
-    expect(restoredWith, 'Apfel birne dach eimer feder gabel hafen insel jacke kanne lampe mauer');
+    expect(restoredWith, 'apfel birne dach eimer feder gabel hafen insel jacke kanne lampe mauer');
     expect(find.byType(RestorePage), findsNothing);
     expect(state.inCircle, isTrue);
   });
