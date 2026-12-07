@@ -9,7 +9,7 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:16
+    image: postgres:19
     restart: unless-stopped
     environment:
       POSTGRES_DB: kissenpost
