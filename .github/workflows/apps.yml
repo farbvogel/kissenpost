@@ -12,6 +12,7 @@
 #   Secret    ANDROID_KEYSTORE_PASSWORD
 #   Secret    ANDROID_KEY_ALIAS            meist: upload
 #   Secret    ANDROID_KEY_PASSWORD
+#   Secret    GOOGLE_SERVICES_JSON         Inhalt der Datei google-services.json aus Firebase (für Push auf Android)
 #   iPhone (ohne diese Secrets wird nur geprüft, ob die App baut, ohne IPA):
 #   Secret    APPLE_TEAM_ID                10 Zeichen, developer.apple.com, Membership
 #   Secret    ASC_KEY_ID                   App Store Connect API-Schlüssel (Rolle Admin)
@@ -63,8 +64,19 @@ jobs:
           fi
 
       - name: Plattform-Ordner anlegen (falls nicht eingecheckt)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ ! -d android ]; then dart run tool/setup_platforms.dart --org "$APP_ORG" --platforms android; fi
+          if [ -d android ]; then exit 0; fi
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            umask 077
+            printf '%s' "$GOOGLE_SERVICES_JSON" > "$RUNNER_TEMP/google-services.json"
+            dart run tool/setup_platforms.dart --org "$APP_ORG" --platforms android --google-services "$RUNNER_TEMP/google-services.json"
+            rm -f "$RUNNER_TEMP/google-services.json"
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON fehlt: Die Android-App wird ohne Push gebaut (Notrufe kommen nur an, wenn die App offen ist)."
+            dart run tool/setup_platforms.dart --org "$APP_ORG" --platforms android
+          fi
 
       - name: Rust-Kern für Android bauen
         working-directory: .
@@ -219,3 +231,76 @@ jobs:
       - name: Schlüssel entfernen
         if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+  # Stellt alles für die Installationsseite auf dem eigenen Server zusammen (deploy/install/).
+  installseite:
+    needs: [android, ios]
+    if: ${{ !cancelled() && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: teile
+      - name: Seite bauen
+        env:
+          RELAY_URL: ${{ vars.RELAY_URL }}
+          RUN: ${{ github.run_number }}
+        run: |
+          mkdir -p install
+          cp "$(find teile -name 'app-release.apk' | head -n1)" install/kissenpost.apk
+          IPA="$(find teile -name '*.ipa' | head -n1 || true)"
+          BASE="${RELAY_URL%/}/install"
+          IOS_BLOCK='<p class="hint">Die iPhone-Version ist in diesem Paket nicht enthalten (Apple-Schlüssel fehlen noch).</p>'
+          if [ -n "$IPA" ] && [ -n "$RELAY_URL" ]; then
+            cp "$IPA" install/kissenpost.ipa
+            cat > install/manifest.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>items</key><array><dict>
+              <key>assets</key><array><dict>
+                <key>kind</key><string>software-package</string>
+                <key>url</key><string>$BASE/kissenpost.ipa</string>
+              </dict></array>
+              <key>metadata</key><dict>
+                <key>bundle-identifier</key><string>$APP_ORG.kissenpost</string>
+                <key>bundle-version</key><string>$RUN</string>
+                <key>kind</key><string>software</string>
+                <key>title</key><string>Kissenpost</string>
+              </dict>
+            </dict></array>
+          </dict></plist>
+          PLIST
+            IOS_BLOCK="<a class=\"btn\" href=\"itms-services://?action=download-manifest&amp;url=$BASE/manifest.plist\">Auf dem iPhone installieren</a><p class=\"hint\">Nur auf iPhones, die für diese Testversion eingetragen sind. Nach dem Tippen erscheint die App auf dem Home-Bildschirm.</p>"
+          elif [ -n "$IPA" ]; then
+            cp "$IPA" install/kissenpost.ipa
+            IOS_BLOCK='<p class="hint">Für die Installation auf dem iPhone fehlt die Repo-Variable RELAY_URL. Bitte setzen und neu bauen.</p>'
+            echo "::warning::Repo-Variable RELAY_URL fehlt: iPhone-Installation über die Seite geht erst, wenn sie gesetzt ist."
+          fi
+          cat > install/index.html <<HTML
+          <!doctype html>
+          <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="robots" content="noindex"><title>Kissenpost installieren</title>
+          <style>
+          body{font-family:system-ui,sans-serif;background:#121110;color:#ebe6dd;margin:0;padding:24px;line-height:1.45;font-size:18px}
+          main{max-width:520px;margin:0 auto}h1{font-size:30px;margin:0 0 4px}h2{font-size:22px;margin:32px 0 8px}
+          .btn{display:block;background:#ebe6dd;color:#121110;text-decoration:none;font-weight:800;text-align:center;padding:18px;border-radius:12px;margin:12px 0}
+          .hint{color:#b5afa5;font-size:16px}.v{color:#b5afa5}
+          </style></head><body><main>
+          <h1>Kissenpost</h1><p class="v">Testversion $RUN</p>
+          <h2>iPhone</h2>
+          $IOS_BLOCK
+          <h2>Android</h2>
+          <a class="btn" href="kissenpost.apk">Für Android herunterladen</a>
+          <p class="hint">Nach dem Herunterladen die Datei antippen. Android fragt einmal, ob dein Browser Apps installieren darf: erlauben, dann installieren.</p>
+          </main></body></html>
+          HTML
+          ls -la install
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kissenpost-install-${{ github.run_number }}
+          path: install/
+          if-no-files-found: error
+          retention-days: 30

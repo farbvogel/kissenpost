@@ -1,52 +1,66 @@
 # Kissenpost: Hier anfangen
 
-Diese Seite sagt dir, in welcher Reihenfolge du vorgehst. Die Details stehen in zwei Anleitungen:
+Diese Seite sagt dir, was fertig ist und was du noch tun musst. Die Details stehen in zwei Anleitungen:
 - Server: [`deploy/SERVER_EINRICHTEN.md`](deploy/SERVER_EINRICHTEN.md)
 - Apps: [`docs/APPS_BAUEN.md`](docs/APPS_BAUEN.md)
 
-## Was du gerade in der Hand hast
+## Was die App jetzt kann (Kern-Version)
 
-| Teil | Zustand |
+| Funktion | Stand |
 |---|---|
-| Server (Relay) | **Fertig für den Betrieb.** Gebaut, gegen eine echte Datenbank getestet, Einrichtung mit einem Skript. |
-| Rust-Kern | Gebaut und getestet. Noch nicht mit der App verbunden (Phase 0 Rest). |
-| App für Android und iPhone | **Grundstock**: Einrichtung, Farbschemas, Textgrößen, Heute-Seite mit Status, Energie und Notruf-Knopf. Alles nur lokal auf dem Gerät. Noch **keine Verbindung zum Server**, kein Versand von Notrufen, keine Verschlüsselung zwischen Geräten. Das kommt in den Phasen 2 bis 5 (`docs/ROADMAP.md`). |
-| Bauen der Apps | Eingerichtet: GitHub baut APK, AAB und iPhone-Datei in der Cloud, ohne Mac. |
+| Kreis anlegen, Einladen mit Code, Bestätigen mit Sicherheitsnummer | fertig |
+| Ende-zu-Ende-Verschlüsselung (MLS), neuer Schlüssel mindestens alle 24 Stunden und bei jedem Entfernen | fertig, gegen echten Server getestet |
+| Status und Energie, Bitten mit „Übernehme ich“, Notruf mit „Ich komme“, Chat | fertig |
+| Mitglied entfernen, Kreis verlassen, Gerät zurücksetzen | fertig |
+| Push bei geschlossener App (iPhone und Android) | eingebaut, braucht Schlüssel von Apple bzw. Firebase (siehe unten) |
+| Daten auf dem Gerät verschlüsselt, Schlüssel im Schlüsselspeicher des Handys | fertig |
+| Planer, Aufgaben, Einkauf, Medikamente, Wiki, Notizen, Tagebuch, Arztbericht | noch offen |
+| App-Sperre (Face ID, PIN), Wiederherstellung mit 12 Wörtern, mehrere Geräte pro Person | noch offen |
+| Widgets, Sprachbefehle, Notruf trotz Stummschaltung auf dem iPhone | noch offen (das letzte muss Apple genehmigen) |
 
-Wichtig: Die App ist in diesem Zustand zum **Ausprobieren und Testen der Bau-Kette** gedacht, nicht für echte Notfälle.
+**Zum Notruf, bitte lesen:** Er erreicht die anderen nur, wenn der Server läuft, Push eingerichtet ist und die Empfänger Mitteilungen erlaubt haben. Auf Android klingelt er über den Wecker-Kanal auch bei lautlosem Handy, auf dem iPhone bisher nur als „zeitkritische“ Mitteilung. Probiert ihn gemeinsam aus, bevor sich jemand darauf verlässt. Er ersetzt nie den Notruf 112.
 
-## Reihenfolge
+**Geht das Handy der gepflegten Person verloren oder wird die App dort gelöscht, ist der Kreis nicht wiederherstellbar** (die Wiederherstellung fehlt noch). Dann legt ihr einen neuen Kreis an.
 
-### 1. Code zu GitHub (15 Minuten)
-`docs/APPS_BAUEN.md`, Abschnitt **D1**: privates Repo anlegen, Code hochladen, Variable `APP_ORG` setzen.
-Danach prüft GitHub automatisch Kern, Server und App (Reiter **Actions**, „CI“). **Der erste grüne CI-Lauf ist die Bestätigung, dass auch die App fehlerfrei kompiliert.** Ist „app“ rot: Fehlermeldung kopieren und Claude Code geben.
+## Deine Schritte
 
-### 2. Erste App-Builds (30 Minuten, davon 20 warten)
-Abschnitt **D2**: Workflow „Apps bauen“ starten. Die APK kannst du sofort auf ein Android-Handy spielen.
-
-### 3. Server aufsetzen (etwa 45 Minuten)
-`deploy/SERVER_EINRICHTEN.md`, Schritte 1 bis 5 und 7 von Hand (Server bestellen, Domain, absichern, Code hochladen), dann:
+### 1. Server aufsetzen (etwa 45 Minuten)
+`deploy/SERVER_EINRICHTEN.md`, Schritte 1 bis 5 und 7 von Hand, dann auf dem Server:
 ```bash
 cd ~/kissenpost/deploy
 ./einrichten.sh
 ```
-Am Ende muss `check.sh` überall `OK` zeigen. Die Adresse `https://relay.DEINEDOMAIN.de` brauchst du später in der App.
+Am Ende muss `check.sh` überall `OK` zeigen.
 
-### 4. Signatur-Schlüssel und Stores (je 1 bis 2 Stunden, plus Wartezeit bei Google und Apple)
-- Android: Abschnitt **D3** (Schlüssel), dann **A5** (Play Console, interner Test)
-- iPhone: Abschnitt **D4** (Apple-Schlüssel, TestFlight)
+### 2. Einstellungen im GitHub-Repo (**Settings**, **Secrets and variables**, **Actions**)
+| Art | Name | Wert | Wofür |
+|---|---|---|---|
+| Variable | `APP_ORG` | z. B. `de.deinname` | App-Kennung (ist gesetzt) |
+| Variable | `RELAY_URL` | `https://relay.DEINEDOMAIN.de` | Vorgabe in der App und Installationsseite |
+| Secret | `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` | siehe `docs/APPS_BAUEN.md` D4 | iPhone-App signieren |
+| Secret | `GOOGLE_SERVICES_JSON` | siehe D7 | Push auf Android |
+| Secret | `ANDROID_KEYSTORE_BASE64` und drei weitere | siehe D3 | eigene Android-Signatur (empfohlen vor dem Weitergeben) |
 
-Entwicklerkonten bei Google und Apple brauchen einige Tage für die Identitätsprüfung. Am besten gleich beantragen.
+Dazu bei Apple: App-Kennung anlegen und die iPhones eintragen (D4, Punkte 1 und 6).
 
-### 5. App ausbauen (mehrere Wochen)
-Mit Claude Code im Repo, Phase für Phase nach `docs/ROADMAP.md`. Die Prompts stehen dort. Sobald Phase 4 steht (Verbindung zum Server), folgt Schritt 11 der Server-Anleitung (Push für iPhone und Android).
+### 3. Push auf dem Server einschalten
+`deploy/SERVER_EINRICHTEN.md`, Schritt 11: Push-Schlüssel von Apple (`apns.p8`) und Dienstkonto von Firebase (`fcm.json`) hochladen, `.env` ergänzen. `APNS_TOPIC` ist deine App-Kennung, z. B. `de.deinname.kissenpost`.
 
-### 6. Vor echter Nutzung mit Gesundheitsdaten (Pflicht)
-- Wortliste `core/assets/wordlist_de.txt` einmal von einem Menschen gegenlesen
+### 4. Bauen und verteilen
+GitHub, **Actions**, **Apps bauen**, **Run workflow**. Danach das Paket `kissenpost-install-NR` auf den Server legen (D6) und den Link `https://relay.DEINEDOMAIN.de/install/` weitergeben.
+
+### 5. Gemeinsam ausprobieren
+1. Die gepflegte Person: „Ich werde gepflegt“, Kreis anlegen, unter **Kreis** einladen.
+2. Pflegeperson: „Ich pflege oder helfe“, Code eingeben.
+3. Beide vergleichen die Sicherheitsnummer (Telefon oder persönlich), dann **Nummer stimmt, zulassen**.
+4. Notruf testen: App bei der Pflegeperson schließen, Handy sperren, Notruf 2 Sekunden halten. Es muss eine Mitteilung kommen.
+
+## Vor echter Nutzung mit Gesundheitsdaten (Pflicht)
 - Externer Sicherheitstest von Server und Apps, Krypto-Review (`docs/SECURITY_REVIEW.md`, Testplan)
 - Rechtliche Punkte in `docs/REGULATORY.md` (Datenschutzerklärung, Datenschutz-Folgenabschätzung, Medizinprodukt-Einschätzung)
+- Wortliste `core/assets/wordlist_de.txt` gegenlesen (für die spätere Wiederherstellung)
 
 ## Wenn etwas nicht klappt
 - Server: Tabelle am Ende von `deploy/SERVER_EINRICHTEN.md`
-- GitHub-Builds: auf den roten Schritt klicken, die letzten Zeilen lesen, mit Claude Code beheben
+- GitHub-Builds: auf den roten Schritt klicken, die letzten Zeilen lesen
 - Stand aller Sicherheitsbefunde: `docs/SECURITY_REVIEW.md`

@@ -134,6 +134,7 @@ class KissenpostApp extends StatefulWidget {
 
 class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserver {
   SyncService? _sync;
+  bool _pushAsked = false;
 
   @override
   void initState() {
@@ -141,7 +142,28 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
     WidgetsBinding.instance.addObserver(this);
     if (widget.sync) {
       _sync = SyncService(widget.state)..start();
+      widget.state.addListener(_registerPush);
+      _registerPush();
+      KpPlatform.clearNotifications();
     }
+  }
+
+  /// Sobald das Gerät in einem Kreis ist: Mitteilungen erlauben lassen und das Push-Token dem
+  /// Relay melden. Das Token verrät keine Inhalte, es dient nur zum Wecken des Geräts.
+  Future<void> _registerPush() async {
+    final state = widget.state;
+    if (_pushAsked || !state.inCircle || state.removed) return;
+    _pushAsked = true;
+    final token = await KpPlatform.pushRegister();
+    if (!mounted) return;
+    try {
+      state.core.call({'cmd': 'set_push_token', 'token': token});
+      state.core.call({'cmd': 'set_local', 'key': 'push', 'value': token == null ? 'off' : 'on'});
+    } on CoreException {
+      return;
+    }
+    state.reload();
+    _sync?.kick();
   }
 
   @override
@@ -149,6 +171,12 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
     // Im Hintergrund kein Abgleich: spart Akku. Beim Zurückkommen sofort Neues holen.
     if (lifecycle == AppLifecycleState.resumed) {
       _sync?.start();
+      if (_sync != null) {
+        KpPlatform.clearNotifications();
+        // Nach einem "Nein" oder ohne Netz beim nächsten Öffnen erneut versuchen
+        if (widget.state.local['push'] != 'on') _pushAsked = false;
+        _registerPush();
+      }
     } else if (lifecycle == AppLifecycleState.paused) {
       _sync?.stop();
     }
@@ -157,6 +185,7 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.state.removeListener(_registerPush);
     _sync?.dispose();
     super.dispose();
   }

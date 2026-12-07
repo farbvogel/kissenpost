@@ -5,8 +5,11 @@
 // Aufruf im Ordner app/:
 //   dart run tool/setup_platforms.dart --org de.deinname
 // Ergibt die App-Kennung de.deinname.kissenpost (Android Paketname, iOS Bundle ID).
+// Für Push auf Android zusätzlich: --google-services pfad/zu/google-services.json
+// (aus der Firebase-Konsole, siehe docs/APPS_BAUEN.md).
 // Mehrfach ausführbar: schon Eingetragenes wird nicht doppelt eingetragen.
 
+import 'dart:convert';
 import 'dart:io';
 
 Future<void> main(List<String> args) async {
@@ -35,7 +38,9 @@ Future<void> main(List<String> args) async {
   if (!hadWidgetTest && File('test/widget_test.dart').existsSync()) File('test/widget_test.dart').deleteSync();
 
   _android();
+  _firebase(_arg(args, '--google-services'), '$org.kissenpost');
   _ios();
+  _iosEntitlements('$org.kissenpost');
   _macos();
 
   stdout.writeln('\nFertig. App-Kennung: $org.kissenpost');
@@ -62,10 +67,8 @@ void _android() {
     'android.permission.INTERNET',
     'android.permission.POST_NOTIFICATIONS',
     'android.permission.VIBRATE',
-    'android.permission.WAKE_LOCK',
-    'android.permission.USE_BIOMETRIC',
-    'android.permission.RECORD_AUDIO',
   ];
+  // Weitere Berechtigungen (Mikrofon, Biometrie) kommen erst mit den Funktionen, die sie brauchen.
   // Keine Kamera-Berechtigung: Bilder kommen aus der Fotoauswahl des Systems,
   // QR-Codes scannt die Kamera-App des Handys und öffnet Kissenpost über kissenpost://
   final add = perms.where((x) => !s.contains('"$x"')).map((x) => '    <uses-permission android:name="$x" />\n').join();
@@ -169,6 +172,78 @@ void _ios() {
   if (end > 0 && add.isNotEmpty) s = '${s.substring(0, end)}$add${s.substring(end)}';
   plist.writeAsStringSync(s);
   _note('iOS: Name, Texte für Face ID, Mikrofon und Sprache, Einladungs-Link kissenpost://, Push im Hintergrund');
+}
+
+/// Push auf Android ohne das Gradle-Plugin von Google: nur die vier Werte, die Firebase
+/// zum Starten braucht, als Ressourcen. Ohne diese Datei läuft die App ohne Push.
+void _firebase(String? path, String package) {
+  if (!Directory('android/app/src/main').existsSync()) return;
+  if (path == null || path.isEmpty) {
+    _note('Android: kein google-services.json angegeben. Die App läuft, aber ohne Push.');
+    return;
+  }
+  final file = File(path);
+  if (!file.existsSync()) _fail('google-services.json nicht gefunden: $path');
+  final Map<String, dynamic> json;
+  try {
+    json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  } on FormatException {
+    _fail('google-services.json ist kein gültiges JSON.');
+  }
+  final info = json['project_info'] as Map<String, dynamic>?;
+  final clients = ((json['client'] as List?) ?? const []).cast<Map<String, dynamic>>();
+  Map<String, dynamic>? client;
+  for (final c in clients) {
+    final name = ((c['client_info'] as Map<String, dynamic>?)?['android_client_info'] as Map<String, dynamic>?)?['package_name'];
+    if (name == package) client = c;
+  }
+  if (info == null || client == null) {
+    _fail('In google-services.json gibt es keine Android-App mit dem Paketnamen $package.');
+  }
+  final appId = (client['client_info'] as Map<String, dynamic>)['mobilesdk_app_id'] as String?;
+  final keys = ((client['api_key'] as List?) ?? const []).cast<Map<String, dynamic>>();
+  final apiKey = keys.isEmpty ? null : keys.first['current_key'] as String?;
+  final sender = info['project_number'] as String?;
+  final project = info['project_id'] as String?;
+  final values = {'google_app_id': appId, 'gcm_defaultSenderId': sender, 'google_api_key': apiKey, 'project_id': project};
+  final ok = RegExp(r'^[A-Za-z0-9:_\-]+$');
+  for (final e in values.entries) {
+    if (e.value == null || !ok.hasMatch(e.value!)) _fail('google-services.json: Wert für ${e.key} fehlt oder ist ungültig.');
+  }
+  final out = File('android/app/src/main/res/values/kissenpost_firebase.xml');
+  out.parent.createSync(recursive: true);
+  out.writeAsStringSync('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+      '${values.entries.map((e) => '    <string name="${e.key}" translatable="false">${e.value}</string>\n').join()}'
+      '</resources>\n');
+  _note('Android: Push über Firebase eingerichtet (Projekt $project)');
+}
+
+/// Push auf dem iPhone: Berechtigungsdatei anlegen und im Xcode-Projekt eintragen.
+void _iosEntitlements(String bundleId) {
+  final project = File('ios/Runner.xcodeproj/project.pbxproj');
+  if (!project.existsSync()) return;
+  File('ios/Runner/Runner.entitlements').writeAsStringSync('''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+\t<key>aps-environment</key>
+\t<string>development</string>
+\t<key>com.apple.developer.usernotifications.time-sensitive</key>
+\t<true/>
+</dict>
+</plist>
+''');
+  var s = project.readAsStringSync();
+  if (s.contains('CODE_SIGN_ENTITLEMENTS')) return;
+  final line = RegExp('^(\\s*)PRODUCT_BUNDLE_IDENTIFIER = "?${RegExp.escape(bundleId)}"?;\$', multiLine: true);
+  final count = line.allMatches(s).length;
+  if (count == 0) {
+    _note('iOS: Aufbau des Xcode-Projekts unbekannt. Push-Berechtigung in Xcode von Hand eintragen (docs/APPS_BAUEN.md, B2).');
+    return;
+  }
+  s = s.replaceAllMapped(line, (m) => '${m[1]}CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;\n${m[0]}');
+  project.writeAsStringSync(s);
+  _note('iOS: Push und zeitkritische Mitteilungen eingetragen ($count Konfigurationen)');
 }
 
 void _macos() {

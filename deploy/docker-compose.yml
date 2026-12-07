@@ -68,6 +68,7 @@ services:
       DOMAIN: ${DOMAIN:?DOMAIN fehlt in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./install:/srv/install:ro
       - caddy_data:/data
       - caddy_config:/config
     security_opt: ["no-new-privileges:true"]

@@ -1,6 +1,7 @@
 import Flutter
 import Security
 import UIKit
+import UserNotifications
 
 /// Speicherort und Schlüsselbund für Kissenpost.
 ///
@@ -12,7 +13,24 @@ public class KissenpostCorePlugin: NSObject, FlutterPlugin {
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "kissenpost/platform", binaryMessenger: registrar.messenger())
-        registrar.addMethodCallDelegate(KissenpostCorePlugin(), channel: channel)
+        let instance = KissenpostCorePlugin()
+        registrar.addMethodCallDelegate(instance, channel: channel)
+        // Für das Push-Token von Apple (didRegisterForRemoteNotifications)
+        registrar.addApplicationDelegate(instance)
+    }
+
+    /// Wartet auf das Token von Apple
+    private var pendingPush: FlutterResult?
+
+    public func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        pendingPush?(hex)
+        pendingPush = nil
+    }
+
+    public func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        pendingPush?(nil)
+        pendingPush = nil
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -53,6 +71,22 @@ public class KissenpostCorePlugin: NSObject, FlutterPlugin {
             }
         case "deleteKey":
             SecItemDelete(Self.baseQuery() as CFDictionary)
+            result(nil)
+        case "pushRegister":
+            // Fragt nach der Erlaubnis für Mitteilungen und holt das Push-Token von Apple.
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                DispatchQueue.main.async {
+                    if !granted {
+                        result(nil)
+                        return
+                    }
+                    self.pendingPush?(nil)
+                    self.pendingPush = result
+                    UIApplication.shared.registerForRemoteNotifications()
+                }
+            }
+        case "clearNotifications":
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
             result(nil)
         default:
             result(FlutterMethodNotImplemented)

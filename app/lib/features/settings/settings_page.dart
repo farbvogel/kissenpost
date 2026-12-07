@@ -93,6 +93,19 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 16),
         KpCard(
+          title: 'Mitteilungen',
+          icon: Icons.notifications_outlined,
+          child: Text(
+            s.local['push'] == 'on'
+                ? 'Eingeschaltet. Dieses Gerät meldet sich bei Notrufen und Neuem, auch wenn die App zu ist. '
+                    'In der Mitteilung steht nie, worum es geht.'
+                : 'Ausgeschaltet oder noch nicht eingerichtet. Ohne Mitteilungen siehst du Notrufe nur, wenn die App offen ist. '
+                    'Bitte erlaube Mitteilungen für Kissenpost in den Einstellungen des Handys.',
+            style: TextStyle(fontSize: 16, color: c.ink2, height: 1.3),
+          ),
+        ),
+        const SizedBox(height: 16),
+        KpCard(
           title: 'Dieses Gerät',
           icon: Icons.phonelink_erase_outlined,
           child: Column(

@@ -4,6 +4,7 @@
 /// bewusst keine Logik: Verschlüsselung und Protokoll leben ausschließlich in Rust.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -89,4 +90,23 @@ class KpPlatform {
   static Future<void> saveKey(String key) => _channel.invokeMethod<void>('saveKey', {'key': key});
 
   static Future<void> deleteKey() => _channel.invokeMethod<void>('deleteKey');
+
+  /// Fragt nach der Erlaubnis für Mitteilungen und liefert das Push-Token dieses Geräts.
+  /// `null`: abgelehnt, nicht eingerichtet oder gerade nicht erreichbar.
+  static Future<String?> pushRegister() async {
+    try {
+      return await _channel.invokeMethod<String>('pushRegister').timeout(const Duration(seconds: 20));
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Entfernt die angezeigten Mitteilungen, sobald die App offen ist.
+  static Future<void> clearNotifications() async {
+    try {
+      await _channel.invokeMethod<void>('clearNotifications');
+    } on Exception {
+      // nicht wichtig
+    }
+  }
 }

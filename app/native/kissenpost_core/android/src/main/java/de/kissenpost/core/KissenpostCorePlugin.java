@@ -1,7 +1,11 @@
 package de.kissenpost.core;
 
+import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -13,7 +17,12 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.messaging.FirebaseMessaging;
+
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
+import io.flutter.embedding.engine.plugins.activity.ActivityAware;
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 
@@ -24,13 +33,34 @@ import io.flutter.plugin.common.MethodChannel;
  * Android Keystore verpackt (AES-256-GCM). Der Keystore-Schlüssel verlässt das Gerät nie
  * und lässt sich nicht auslesen. Die App ist von Backups ausgeschlossen (allowBackup=false).
  */
-public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
+public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
     private static final String ALIAS = "kissenpost_storage_v1";
     private static final String PREFS = "kissenpost_keys";
     private static final String ENTRY = "storage_key";
 
     private MethodChannel channel;
     private Context context;
+    private Activity activity;
+
+    @Override
+    public void onAttachedToActivity(ActivityPluginBinding binding) {
+        activity = binding.getActivity();
+    }
+
+    @Override
+    public void onDetachedFromActivityForConfigChanges() {
+        activity = null;
+    }
+
+    @Override
+    public void onReattachedToActivityForConfigChanges(ActivityPluginBinding binding) {
+        activity = binding.getActivity();
+    }
+
+    @Override
+    public void onDetachedFromActivity() {
+        activity = null;
+    }
 
     @Override
     public void onAttachedToEngine(FlutterPluginBinding binding) {
@@ -74,6 +104,16 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
                     }
                     result.success(null);
                     break;
+                case "pushRegister":
+                    pushRegister(result);
+                    break;
+                case "clearNotifications":
+                    NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                    if (nm != null) {
+                        nm.cancelAll();
+                    }
+                    result.success(null);
+                    break;
                 default:
                     result.notImplemented();
             }
@@ -81,6 +121,29 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
             // Keine Details nach außen: Fehlermeldungen könnten Schlüsselmaterial streifen
             result.error("keystore", e.getClass().getSimpleName(), null);
         }
+    }
+
+    /**
+     * Fragt (ab Android 13) nach der Erlaubnis für Mitteilungen und liefert das Push-Token.
+     * Ohne Firebase-Konfiguration in der App: null, die App läuft dann ohne Push.
+     */
+    private void pushRegister(final MethodChannel.Result result) {
+        KpMessagingService.ensureChannels(context);
+        if (Build.VERSION.SDK_INT >= 33 && activity != null
+                && activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            activity.requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 4711);
+        }
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            result.success(null);
+            return;
+        }
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+            if (task.isSuccessful() && task.getResult() != null) {
+                result.success(task.getResult());
+            } else {
+                result.success(null);
+            }
+        });
     }
 
     private SharedPreferences prefs() {

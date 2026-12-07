@@ -1,13 +1,13 @@
 # Apps bauen: Android und iPhone
 
 ## Ehrlicher Stand
-Die App im Ordner `app/` ist ein **Grundstock**: Einrichtung, Farbschemas, Textgrößen, Heute-Seite mit Status, Energie und Notruf, alles nur lokal auf dem Gerät.
-**Noch nicht drin:** Verbindung zum Server, Ende-zu-Ende-Verschlüsselung zwischen Geräten, Push-Empfang, die übrigen Seiten. Das sind die Phasen 2 bis 5 in `docs/ROADMAP.md`.
-Diese Anleitung richtet trotzdem jetzt alles ein (Werkzeuge, Signatur, Stores, Testgruppen), damit jede neue Version mit einem Befehl auf die Handys kommt.
+Die App kann jetzt den Kern: Kreis anlegen, Einladen mit Code und Sicherheitsnummer, Status und Energie, Bitten mit „Übernehme ich“, Notruf, Chat. Alles Ende zu Ende verschlüsselt über deinen Relay, mit Push für iPhone und Android. Noch nicht drin: Planer, Aufgaben, Einkauf, Medikamente, Wiki, Notizen, Tagebuch, Arztbericht, App-Sperre, Widgets, Sprachbefehle, Wiederherstellung per 12 Wörter (siehe `docs/ROADMAP.md`).
+
+**Wichtig für den Notruf:** Er erreicht andere nur, wenn (1) der Server läuft, (2) Push eingerichtet ist (D7 und Server-Anleitung Schritt 11) und (3) die Empfänger Mitteilungen erlaubt haben. Probiert es gemeinsam aus, bevor sich jemand darauf verlässt. Er ersetzt nie den Notruf 112.
 
 **Zwei Wege:**
-- **Mit GitHub (empfohlen, kein Mac und keine Installation nötig):** Abschnitt **D**. GitHub baut APK, AAB und die iPhone-Datei in der Cloud und lädt auf Wunsch direkt zu TestFlight hoch.
-- **Auf dem eigenen Computer:** Abschnitte 0, 1, A und B. Für das iPhone brauchst du dann einen Mac.
+- **Mit GitHub (empfohlen, kein Mac und keine Installation nötig):** Abschnitt **D**. GitHub baut die Apps in der Cloud.
+- **Auf dem eigenen Computer:** Abschnitte 0, 1, A und B. Für das iPhone brauchst du dann einen Mac. Vor dem Bauen einmal `tool/build_core.sh android` bzw. `ios` ausführen (baut den Rust-Kern).
 
 ## 0. Einmalig auf deinem Computer
 - **Flutter** installieren: docs.flutter.dev, „Get started“, dein Betriebssystem wählen. Danach `flutter doctor` ausführen und alle roten Punkte beheben.
@@ -202,15 +202,40 @@ Voraussetzung: Apple Developer Program (**B1**).
    | `ASC_KEY_ID` | Schlüssel-ID |
    | `ASC_ISSUER_ID` | Issuer-ID (lange Zeichenkette mit Bindestrichen) |
    | `ASC_KEY_P8_BASE64` | der kopierte Text |
-6. **Run workflow** mit Häkchen bei **„iPhone-Version direkt zu TestFlight hochladen“**. Nach dem Lauf erscheint der Build nach 5 bis 30 Minuten in App Store Connect unter **TestFlight**. Dort beim ersten Mal die Frage zur Verschlüsselung beantworten (**B4**, Punkt 4) und Tester einladen (**B4**, Punkt 5).
-
-Die IPA liegt zusätzlich unter **Artifacts**. Ohne Häkchen wird nur gebaut und signiert, nicht hochgeladen.
+6. **iPhones eintragen (für die Installation ohne Store):** Jedes iPhone, das die App bekommen soll, einmal anmelden.
+   - Geräte-ID (UDID) herausfinden: iPhone per Kabel an einen Mac (Finder, links aufs iPhone, auf die graue Zeile unter dem Namen klicken, bis „UDID“ erscheint, Rechtsklick, kopieren) oder an Windows (Apple-Geräte-App bzw. iTunes, auf die Seriennummer klicken, bis die UDID erscheint).
+   - developer.apple.com, **Certificates, Identifiers & Profiles**, **Devices**, **+**: Plattform iOS, Name z. B. „iPhone Anna“, UDID einfügen.
+   - Mindestens ein iPhone muss eingetragen sein, sonst kann Apple die App nicht signieren.
+7. **Run workflow**, Auswahl **iPhone: adhoc** (Vorgabe). Das Ergebnis ist eine Datei, die sich nur auf den eingetragenen iPhones installieren lässt. Apple prüft dabei nichts. Kommt später ein iPhone dazu: eintragen und neu bauen.
+   Alternativ **testflight**: lädt zu TestFlight hoch (dafür Punkt 2, dann **B4** ab Punkt 4). Bequemer bei Updates, aber Apple schaut einmal kurz drauf.
 
 ### D5. Versionen
 - Die Build-Nummer zählt GitHub automatisch hoch (Laufnummer). Die sichtbare Version (`0.1.0`) steht in `app/pubspec.yaml` vor dem `+`.
 - Statt per Knopf kannst du auch ein Tag hochladen: `git tag v0.1.1 && git push --tags` startet „Apps bauen“ (ohne TestFlight-Upload).
 
-### D6. Gut zu wissen
+### D6. Installationsseite: so kommt die App auf die Handys
+Nach jedem Lauf liegt unter **Artifacts** das Paket `kissenpost-install-NR`. Es enthält eine kleine Seite mit zwei Knöpfen (iPhone, Android) und die beiden App-Dateien.
+1. Einmalig im Repo die Variable `RELAY_URL` setzen (**Settings**, **Secrets and variables**, **Actions**, **Variables**): `https://relay.DEINEDOMAIN.de`. Sie steht dann auch als Vorgabe in der Einrichtung der App.
+2. Paket herunterladen und entpacken. Den Inhalt auf den Server kopieren (auf deinem Computer, im entpackten Ordner):
+   ```bash
+   scp index.html manifest.plist kissenpost.ipa kissenpost.apk kp@IPV4-DEINES-SERVERS:~/kissenpost/deploy/install/
+   ```
+3. Den Link `https://relay.DEINEDOMAIN.de/install/` weitergeben. Auf dem iPhone in **Safari** öffnen und „Auf dem iPhone installieren“ tippen, auf Android „Für Android herunterladen“.
+4. Neue Version: neu bauen, die vier Dateien erneut hochladen, auf den Handys denselben Link noch einmal öffnen.
+
+Die Seite ist nicht geheim, aber auch nicht verlinkt. Die iPhone-Datei läuft nur auf eingetragenen Geräten. In den Apps stecken keine Schlüssel oder Daten.
+
+### D7. Push für Android (Firebase)
+Damit ein Android-Handy Notrufe auch bei geschlossener App meldet, braucht es Googles Weckdienst. Darüber läuft nur ein Signal ohne Inhalt.
+1. console.firebase.google.com, **Projekt hinzufügen**, Name „Kissenpost“. Google Analytics **ausschalten**.
+2. Im Projekt: **Android-App hinzufügen**. Paketname: `de.DEINNAME.kissenpost` (wie `APP_ORG` plus `.kissenpost`). **App registrieren**, dann **google-services.json herunterladen**. Die weiteren Schritte dort überspringen.
+3. Im GitHub-Repo ein Secret `GOOGLE_SERVICES_JSON` anlegen und den **gesamten Inhalt** der Datei hineinkopieren (mit einem Texteditor öffnen, alles markieren, kopieren).
+4. Für den Server: Firebase, Zahnrad, **Projekteinstellungen**, **Dienstkonten**, **Neuen privaten Schlüssel generieren**. Diese Datei gehört auf den Server (`deploy/SERVER_EINRICHTEN.md`, Schritt 11, Android).
+5. Neu bauen und neu installieren.
+
+Für das iPhone ist kein Firebase nötig: Dort reicht der Push-Schlüssel von Apple auf dem Server (Schritt 11, iPhone).
+
+### D8. Gut zu wissen
 - **Plattform-Ordner:** Solange `app/android` und `app/ios` nicht im Repo liegen, legt der Workflow sie bei jedem Lauf frisch mit `tool/setup_platforms.dart` an. Sobald in Phase 4 und 5 Push, Widgets und kritische Warnungen dazukommen, werden die Ordner einmal erzeugt, angepasst und eingecheckt. Dann nutzt der Workflow die eingecheckten.
 - **Kosten:** Bei privaten Repos gilt das monatliche Freikontingent für Actions-Minuten, Mac-Minuten zählen dabei mehrfach. Unter **Settings**, **Billing** siehst du den Verbrauch. Für gelegentliche Test-Builds reicht das Freikontingent normalerweise.
 - **Schlüssel austauschen:** Secret einfach überschreiben. GitHub zeigt gespeicherte Secrets nie wieder an und gibt sie nicht in Protokolle aus.

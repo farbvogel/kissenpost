@@ -36,3 +36,9 @@ android {
     // Der Rust-Kern liegt fertig gebaut in src/main/jniLibs/<abi>/libkissenpost_core.so
     // (erzeugt mit tool/build_core.sh bzw. im Workflow "Apps bauen").
 }
+
+dependencies {
+    // Nur als Weckdienst (docs/DEPENDENCIES.md): Der Relay schickt über Firebase ein Signal ohne Inhalt.
+    // Keine Analyse-Bibliotheken. Ohne Firebase-Konfiguration bleibt der Dienst einfach aus.
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
+}

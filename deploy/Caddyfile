@@ -14,5 +14,15 @@
 	request_body {
 		max_size 27MB
 	}
-	reverse_proxy relay:8080
+	# Installationsseite für die Apps: Dateien aus deploy/install/ (docs/APPS_BAUEN.md, Abschnitt D).
+	# Der Ordner darf leer sein, dann gibt es unter /install/ einfach nichts.
+	redir /install /install/ permanent
+	handle_path /install/* {
+		root * /srv/install
+		header Cache-Control "no-store"
+		file_server
+	}
+	handle {
+		reverse_proxy relay:8080
+	}
 }
