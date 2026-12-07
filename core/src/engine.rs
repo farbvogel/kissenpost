@@ -115,6 +115,10 @@ struct Join {
     safety: Option<String>,
     circle_name: Option<String>,
     request: String,
+    /// Die eingeladene Person hat bestätigt, dass die Sicherheitsnummer auf beiden Geräten gleich ist
+    /// (beim QR-Weg nicht nötig: dort beweist das Geheimnis aus dem Code, wer antwortet)
+    #[serde(default)]
+    confirmed: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -712,9 +716,23 @@ impl Engine {
             safety: None,
             circle_name: None,
             request: b64(&sealed),
+            confirmed: false,
         });
         self.p.tasks.retain(|t| !matches!(t, Task::Redeem | Task::PollReply | Task::Reveal { .. } | Task::FetchWelcome));
         self.p.tasks.push_back(Task::Redeem);
+        self.touch();
+        Ok(())
+    }
+
+    /// Die eingeladene Person bestätigt: Die Sicherheitsnummer ist auf beiden Geräten gleich.
+    /// Erst danach nimmt dieses Gerät ein Welcome an. Ohne diesen Schritt könnte ein böswilliger
+    /// Relay das Gerät in einen nachgebauten Kreis locken.
+    pub fn join_confirm(&mut self) -> Result<(), CoreError> {
+        let j = self.p.join.as_mut().ok_or(CoreError::State)?;
+        if j.safety.is_none() {
+            return Err(CoreError::State);
+        }
+        j.confirmed = true;
         self.touch();
         Ok(())
     }
@@ -775,7 +793,7 @@ impl Engine {
         if let Some(j) = &self.p.join {
             let t = match j.state {
                 JoinState::WaitingReply => Some(Task::PollReply),
-                JoinState::WaitingAdmit => Some(Task::FetchWelcome),
+                JoinState::WaitingAdmit if j.confirmed || j.secret.is_some() => Some(Task::FetchWelcome),
                 _ => None,
             };
             if let Some(t) = t {
@@ -1519,6 +1537,9 @@ impl Engine {
 
     fn on_welcome(&mut self, body: &Value) -> Result<(), CoreError> {
         let j = self.p.join.clone().ok_or(CoreError::State)?;
+        if !j.confirmed && j.secret.is_none() {
+            return Err(CoreError::NotFound);
+        }
         let (group_id, key_a) = (j.group_id.ok_or(CoreError::State)?, j.key_a.ok_or(CoreError::State)?);
         let list = body["messages"].as_array().ok_or(CoreError::InvalidFormat)?;
         // Das neueste Welcome gilt
@@ -1602,7 +1623,9 @@ impl Engine {
                     let Ok(ops) = serde_json::from_value::<Vec<doc::Op>>(v["ops"].clone()) else { continue };
                     for op in &ops {
                         if op.k == "snap" {
-                            if c.fresh {
+                            // Nur von der Verwaltung: sonst könnte sich ein Mitglied bei Neuen
+                            // selbst zur Verwaltung erklären
+                            if c.fresh && c.doc.admins.contains(&sender) {
                                 c.doc.merge_snapshot(op);
                                 if op.v["last"] == true {
                                     c.fresh = false;
@@ -1695,6 +1718,7 @@ impl Engine {
                 "safety_number": j.safety,
                 "circle": j.circle_name,
                 "qr": j.secret.is_some(),
+                "confirmed": j.confirmed || j.secret.is_some(),
             })
         });
         json!({

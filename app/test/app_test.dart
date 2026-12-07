@@ -64,6 +64,16 @@ void main() {
     await tester.tap(find.text('Beitritt anfragen'));
     await tester.pump();
     expect(find.text('Beitritt angefragt'), findsOneWidget);
+    // Sobald die Nummer da ist, muss auch die eingeladene Person bestätigen
+    core.join = {'state': 'waiting_admit', 'safety_number': '482 913 075 266', 'confirmed': false, 'qr': false};
+    final state = AppScope.of(tester.element(find.text('Beitritt angefragt')));
+    state.reload();
+    await tester.pump();
+    expect(find.text('913'), findsOneWidget);
+    await tester.tap(find.text('Nummer ist auf beiden Geräten gleich'));
+    await tester.pump();
+    expect(core.join!['confirmed'], true);
+    expect(find.text('Nummer ist auf beiden Geräten gleich'), findsNothing);
   });
 
   testWidgets('Notruf: erst nach 2 Sekunden Halten, dringend und nur einmal', (tester) async {

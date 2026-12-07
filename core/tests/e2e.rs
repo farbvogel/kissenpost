@@ -112,6 +112,13 @@ fn join(admin: &mut Dev, who: &mut Dev, name: &str, qr: bool) {
     admin.e.invite_admit(i["id"].as_str().unwrap()).unwrap();
     admin.pump();
     assert_eq!(admin.e.view()["invites"].as_array().unwrap().len(), 0);
+    if !qr {
+        // Ohne eigene Bestätigung nimmt das Gerät kein Welcome an (Schutz vor nachgebautem Kreis)
+        who.sync();
+        assert!(who.e.view()["circle"].is_null());
+        assert_eq!(who.e.view()["join"]["confirmed"], false);
+        who.e.join_confirm().unwrap();
+    }
     who.sync(); // Welcome und Stand des Kreises
     who.sync();
     let v = who.e.view();
@@ -353,4 +360,67 @@ fn vertauschte_anfrage_faellt_auf() {
     let sn_admin = a.e.view()["invites"][0]["safety_number"].as_str().unwrap().to_string();
     let sn_victim = victim.e.view()["join"]["safety_number"].as_str().unwrap().to_string();
     assert_ne!(sn_admin, sn_victim, "Vergleich am Telefon deckt den Angriff auf");
+
+    // Der Angreifer lockt das Opfer in einen nachgebauten Kreis: Ohne Bestätigung der Nummer
+    // nimmt das Gerät des Opfers kein Welcome an und fragt nicht einmal danach.
+    victim.sync();
+    victim.sync();
+    assert!(victim.e.view()["circle"].is_null());
+    assert!(!victim.log.iter().any(|(_, path, _)| path.contains("/messages")), "kein Abruf vor der Bestätigung");
+}
+
+/// Ein Mitglied ohne Verwaltungsrechte schickt einem neuen Mitglied einen gefälschten Stand,
+/// in dem es sich selbst zur Verwaltung erklärt.
+#[test]
+fn gefaelschter_stand_wird_ignoriert() {
+    let Ok(base) = std::env::var("RELAY_URL") else { return };
+    let mut a = Dev::new(&base, "ios");
+    a.e.create_circle("Kreis", "Mia").unwrap();
+    a.pump();
+    let mut b = Dev::new(&base, "android");
+    join(&mut a, &mut b, "Ben", false);
+    let b_id = b.e.device_id().to_string();
+
+    // Neues Mitglied C tritt bei, hat den echten Stand aber noch nicht abgeholt
+    let mut c = Dev::new(&base, "android");
+    let inv = a.e.invite_new("carer").unwrap();
+    a.pump();
+    c.e.join_begin(inv["link"].as_str().unwrap(), "Cem").unwrap();
+    c.pump();
+    a.sync();
+    c.sync();
+    a.sync();
+    let id = a.e.view()["invites"][0]["id"].as_str().unwrap().to_string();
+    a.e.invite_admit(&id).unwrap();
+    // Mia kommt nur bis zum Welcome: Ihr echter Stand ist noch nicht unterwegs
+    loop {
+        let req = a.e.poll().expect("Welcome erwartet");
+        let welcome = req.body.as_ref().is_some_and(|b| b["kind"] == "welcome");
+        let (status, body) = http(&base, &req);
+        a.e.complete(req.id, status, &body).unwrap();
+        if welcome {
+            break;
+        }
+    }
+    // Ben ist schneller und schickt einen gefälschten Stand samt Umbenennung des Kreises
+    let forged = Op { k: "snap".into(), v: json!({ "items": [["circle", "info", { "name": "Bens Kreis" }]], "admins": [b_id], "last": true }), ..Default::default() };
+    b.sync();
+    b.e.submit(vec![forged], false, false).unwrap();
+    b.e.submit(vec![Op::put("circle", "info", json!({ "name": "Bens Kreis" }), 0)], false, false).unwrap();
+    b.pump();
+    c.sync();
+    c.sync();
+    let v = c.e.view();
+    assert_eq!(v["circle"]["admins"], json!([a.e.device_id()]), "nur Mia verwaltet");
+    assert_eq!(v["circle"]["fresh"], true, "wartet weiter auf den echten Stand");
+    assert!(v["circle"]["data"]["circle"]["info"].is_null(), "gefälschter Stand nicht übernommen");
+    // Jetzt kommt der echte Stand
+    a.pump();
+    c.sync();
+    let v = c.e.view();
+    assert_eq!(v["circle"]["fresh"], false);
+    assert_eq!(v["circle"]["admins"], json!([a.e.device_id()]));
+    assert_eq!(v["circle"]["data"]["circle"]["info"]["name"], "Kreis");
+    a.sync();
+    assert_eq!(a.e.view()["circle"]["data"]["circle"]["info"]["name"], "Kreis");
 }

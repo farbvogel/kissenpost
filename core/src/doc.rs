@@ -16,6 +16,8 @@ const MEMBER_ADMIN_FIELDS: &[&str] = &["role"];
 /// Höchstzahl an Einträgen je Sammlung, bevor die ältesten weichen (Schutz vor vollem Speicher).
 const CAPS: &[(&str, usize)] = &[("chat", 500), ("sos", 100), ("requests", 300)];
 const DEFAULT_CAP: usize = 2000;
+/// Höchstzahl an Sammlungen (Schutz davor, dass ein Mitglied den Speicher der anderen füllt).
+const MAX_COLLECTIONS: usize = 64;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Op {
@@ -94,6 +96,9 @@ impl Doc {
             if self.seen.len() > SEEN_MAX {
                 self.seen.pop_front();
             }
+        }
+        if !self.colls.contains_key(&op.c) && self.colls.len() >= MAX_COLLECTIONS {
+            return false;
         }
         let admin = self.admins.iter().any(|a| a == by);
         let strip = op.c == "members" && !admin;
@@ -228,6 +233,9 @@ impl Doc {
             if !valid_name(c) || !valid_name(i) || !v.is_object() {
                 continue;
             }
+            if !self.colls.contains_key(c) && self.colls.len() >= MAX_COLLECTIONS {
+                continue;
+            }
             self.colls.entry(c.to_string()).or_default().entry(i.to_string()).or_insert_with(|| v.clone());
         }
     }
@@ -304,6 +312,15 @@ mod tests {
         }
         assert_eq!(b.colls["chat"].len(), 50);
         assert_eq!(b.get("status", "current").unwrap()["level"], "crash");
+    }
+
+    #[test]
+    fn zahl_der_sammlungen_ist_begrenzt() {
+        let mut d = doc();
+        for n in 0..100 {
+            d.apply(&Op::put(&format!("c{n}"), "x", json!({}), n), "anna", n);
+        }
+        assert_eq!(d.colls.len(), MAX_COLLECTIONS);
     }
 
     #[test]

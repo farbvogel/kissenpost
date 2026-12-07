@@ -99,6 +99,9 @@ class FakeCore implements Core {
         if (!RegExp(r'^KP-?[0-9A-Z]{4}-?[0-9A-Z]{4}$').hasMatch(cmd['code']! as String)) throw const CoreException('invalid_format');
         join = {'state': 'waiting_reply', 'safety_number': null};
         return null;
+      case 'join_confirm':
+        join!['confirmed'] = true;
+        return null;
       case 'join_cancel':
         join = null;
         return null;

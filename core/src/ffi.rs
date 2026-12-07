@@ -114,6 +114,10 @@ fn dispatch(req: &Value) -> Result<Value, CoreError> {
             e.join_begin(text(req, "code")?, text(req, "name")?)?;
             Value::Null
         }
+        "join_confirm" => {
+            e.join_confirm()?;
+            Value::Null
+        }
         "join_cancel" => {
             e.join_cancel();
             Value::Null

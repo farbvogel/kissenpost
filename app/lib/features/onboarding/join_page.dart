@@ -19,6 +19,8 @@ class JoinPage extends StatelessWidget {
     final circle = join['circle'] as String?;
     final failed = state == 'failed';
     final error = join['error'] as String?;
+    final confirmed = join['confirmed'] == true;
+    final qr = join['qr'] == true;
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
@@ -41,8 +43,10 @@ class JoinPage extends StatelessWidget {
                 Text(
                   safety == null
                       ? 'Deine Anfrage ist unterwegs. Das Gerät der gepflegten Person muss online sein.'
-                      : 'Vergleicht jetzt diese Nummer, am besten am Telefon oder persönlich. '
-                          'Nur wenn sie auf beiden Geräten gleich ist, soll dein Beitritt bestätigt werden.',
+                      : qr
+                          ? 'Du hast den QR-Code gescannt. Zur Sicherheit könnt ihr diese Nummer vergleichen.'
+                          : 'Vergleicht jetzt diese Nummer, am besten am Telefon oder persönlich. '
+                              'Nur wenn sie auf beiden Geräten genau gleich ist, bestätigt ihr beide.',
                   style: TextStyle(fontSize: 18, color: c.ink2, height: 1.4),
                 ),
                 const SizedBox(height: 24),
@@ -54,6 +58,18 @@ class JoinPage extends StatelessWidget {
                   )
                 else
                   const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
+                if (safety != null && !confirmed) ...[
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: () => s.run({'cmd': 'join_confirm'}),
+                    child: const Text('Nummer ist auf beiden Geräten gleich'),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Ist die Nummer verschieden, brich bitte ab. Dann hört vielleicht jemand mit.',
+                    style: TextStyle(fontSize: 16, color: c.ink2, height: 1.3),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 Semantics(
                   liveRegion: true,
@@ -65,7 +81,7 @@ class JoinPage extends StatelessWidget {
                         s.offline
                             ? 'Keine Verbindung zum Server. Ich versuche es weiter.'
                             : state == 'waiting_admit'
-                                ? 'Warte auf die Bestätigung.'
+                                ? (confirmed ? 'Warte auf die Bestätigung der gepflegten Person.' : 'Bitte vergleicht die Nummer.')
                                 : 'Warte auf Antwort.',
                         style: TextStyle(fontSize: 16, color: c.ink2),
                       ),

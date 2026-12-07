@@ -79,6 +79,8 @@ void main() {
     expect(state.join!['state'], 'waiting_admit');
     final safety = state.join!['safety_number'] as String;
     expect(RegExp(r'^\d{3} \d{3} \d{3} \d{3}$').hasMatch(safety), isTrue);
+    expect(state.join!['confirmed'], isFalse);
+    state.run({'cmd': 'join_confirm'});
 
     await use(mia); // prüft die Offenlegung
     final ready = state.invites.single;
