@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.dependency 'Flutter'
   s.platform         = :ios, '13.0'
   s.swift_version    = '5.0'
-  s.frameworks       = 'Security'
+  s.frameworks       = 'Security', 'LocalAuthentication'
   s.libraries        = 'resolv', 'iconv'
 
   # Der Rust-Kern liegt fertig gebaut in libs/<iphoneos|iphonesimulator>/libkissenpost_core.a

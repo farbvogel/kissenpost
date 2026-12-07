@@ -107,6 +107,12 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
                 case "pushRegister":
                     pushRegister(result);
                     break;
+                case "biometricAvailable":
+                    result.success(biometricAvailable());
+                    break;
+                case "authenticate":
+                    authenticate(result);
+                    break;
                 case "clearNotifications":
                     NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
                     if (nm != null) {
@@ -142,6 +148,50 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
                 result.success(task.getResult());
             } else {
                 result.success(null);
+            }
+        });
+    }
+
+    private boolean biometricAvailable() {
+        if (Build.VERSION.SDK_INT < 29) {
+            return false;
+        }
+        android.hardware.biometrics.BiometricManager bm = context.getSystemService(android.hardware.biometrics.BiometricManager.class);
+        return bm != null && bm.canAuthenticate() == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS;
+    }
+
+    /** Fingerabdruck oder Gesicht über den Dialog des Systems. Ergebnis: true nur bei Erfolg. */
+    private void authenticate(final MethodChannel.Result result) {
+        if (Build.VERSION.SDK_INT < 29 || activity == null || !biometricAvailable()) {
+            result.success(false);
+            return;
+        }
+        final boolean[] done = {false};
+        java.util.concurrent.Executor executor = activity.getMainExecutor();
+        android.hardware.biometrics.BiometricPrompt prompt = new android.hardware.biometrics.BiometricPrompt.Builder(activity)
+                .setTitle("Kissenpost entsperren")
+                .setNegativeButton("PIN eingeben", executor, (dialog, which) -> {
+                    if (!done[0]) {
+                        done[0] = true;
+                        result.success(false);
+                    }
+                })
+                .build();
+        prompt.authenticate(new android.os.CancellationSignal(), executor, new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+            @Override
+            public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r) {
+                if (!done[0]) {
+                    done[0] = true;
+                    result.success(true);
+                }
+            }
+
+            @Override
+            public void onAuthenticationError(int code, CharSequence message) {
+                if (!done[0]) {
+                    done[0] = true;
+                    result.success(false);
+                }
             }
         });
     }

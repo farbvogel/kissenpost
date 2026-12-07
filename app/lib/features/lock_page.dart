@@ -28,6 +28,25 @@ class _LockPageState extends State<LockPage> {
   int? _countdown;
 
   @override
+  void initState() {
+    super.initState();
+    // Gleich den Dialog des Systems zeigen, wenn Fingerabdruck oder Gesicht eingeschaltet ist
+    WidgetsBinding.instance.addPostFrameCallback((_) => _biometric());
+  }
+
+  Future<void> _biometric() async {
+    if (!mounted) return;
+    final s = AppScope.of(context);
+    if (!s.biometricOn || _asking) return;
+    _asking = true;
+    final ok = await KpPlatform.authenticate();
+    _asking = false;
+    if (ok && mounted) s.unlockBiometric();
+  }
+
+  bool _asking = false;
+
+  @override
   void dispose() {
     _tick?.cancel();
     super.dispose();
@@ -141,6 +160,15 @@ class _LockPageState extends State<LockPage> {
                 pad('0', onTap: () => _digit('0')),
                 pad('OK', icon: Icons.check, semantics: 'Entsperren', onTap: () => _submit(s)),
               ]),
+              if (s.biometricOn)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: OutlinedButton.icon(
+                    onPressed: _biometric,
+                    icon: const Icon(Icons.fingerprint),
+                    label: const Text('Mit Fingerabdruck oder Gesicht'),
+                  ),
+                ),
               Align(
                 child: TextButton(
                   onPressed: () async {

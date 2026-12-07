@@ -196,10 +196,13 @@ class _AskCardState extends State<_AskCard> {
     super.dispose();
   }
 
+  /// Gerät, an das die nächste Bitte geht. `null`: an alle.
+  String? _to;
+
   void _send(AppState s, String text) {
     final t = text.trim();
     if (t.isEmpty) return;
-    s.addRequest(t);
+    s.addRequest(t, to: s.devices.contains(_to) ? _to : null);
     _text.clear();
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bitte gesendet')));
   }
@@ -213,6 +216,23 @@ class _AskCardState extends State<_AskCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _Picker(
+            label: 'An',
+            value: s.devices.contains(_to) ? s.nameOf(_to) : 'Alle',
+            options: [
+              const (null, 'Alle'),
+              for (final d in s.devices.where((d) => d != s.deviceId)) (d, s.nameOf(d)),
+            ],
+            onPicked: (v) => setState(() => _to = v as String?),
+          ),
+          const SizedBox(height: 8),
+          _Picker(
+            label: 'Verschwindet',
+            value: expiryNames[s.requestExpiryMin] ?? 'nie von selbst',
+            options: [for (final e in expiryNames.entries) (e.key, e.value)],
+            onPicked: (v) => s.setLocal('req_exp_min', v),
+          ),
+          const SizedBox(height: 12),
           for (final (text, icon) in quickRequests)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -228,6 +248,44 @@ class _AskCardState extends State<_AskCard> {
           FilledButton(onPressed: () => _send(s, _text.text), child: const Text('Senden')),
         ],
       ),
+    );
+  }
+}
+
+const expiryNames = {0: 'nie von selbst', 30: 'nach 30 Minuten', 60: 'nach 1 Stunde', 120: 'nach 2 Stunden', 240: 'nach 4 Stunden'};
+
+/// Eine Zeile „Beschriftung: Wert“, Tippen öffnet die Auswahl.
+class _Picker extends StatelessWidget {
+  const _Picker({required this.label, required this.value, required this.options, required this.onPicked});
+
+  final String label;
+  final String value;
+  final List<(Object?, String)> options;
+  final ValueChanged<Object?> onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: () async {
+        final picked = await showDialog<(Object?,)>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: Text(label),
+            children: [
+              for (final (v, name) in options)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, (v,)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(name, style: const TextStyle(fontSize: 18)),
+                  ),
+                ),
+            ],
+          ),
+        );
+        if (picked != null) onPicked(picked.$1);
+      },
+      child: Align(alignment: Alignment.centerLeft, child: Text('$label: $value')),
     );
   }
 }
@@ -287,7 +345,9 @@ class _RequestTile extends StatelessWidget {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                taken ? '${s.nameOf(takenBy)} ${byMe ? 'kümmerst dich' : 'kümmert sich'}' : 'Wartet seit ${shortTime(request['_cat'])}',
+                taken
+                    ? '${s.nameOf(takenBy)} ${byMe ? 'kümmerst dich' : 'kümmert sich'}'
+                    : 'Wartet seit ${shortTime(request['_cat'])}${request['to'] == null ? '' : (request['to'] == s.deviceId ? ', nur an dich' : ', nur an ${s.nameOf(request['to'] as String?)}')}',
                 style: TextStyle(fontSize: 16, color: c.ink2),
               ),
             ),

@@ -35,7 +35,7 @@ class CollectionPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final c = context.kp;
-    final all = spec.store.items(s).reversed.toList();
+    final all = spec.store.items(s).reversed.where((e) => spec.visible?.call(e.value) ?? true).toList();
     if (spec.sort != null) all.sort(spec.sort);
     final done = spec.doneKey;
     final open = done == null ? all : all.where((e) => e.value[done] != true).toList();

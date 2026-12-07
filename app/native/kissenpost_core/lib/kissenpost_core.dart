@@ -101,6 +101,24 @@ class KpPlatform {
     }
   }
 
+  /// Ob das Gerät Fingerabdruck oder Gesichtserkennung eingerichtet hat.
+  static Future<bool> biometricAvailable() async {
+    try {
+      return await _channel.invokeMethod<bool>('biometricAvailable') ?? false;
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// Zeigt den Dialog des Systems. `true` nur, wenn die Person erkannt wurde.
+  static Future<bool> authenticate() async {
+    try {
+      return await _channel.invokeMethod<bool>('authenticate') ?? false;
+    } on Exception {
+      return false;
+    }
+  }
+
   /// Entfernt die angezeigten Mitteilungen, sobald die App offen ist.
   static Future<void> clearNotifications() async {
     try {

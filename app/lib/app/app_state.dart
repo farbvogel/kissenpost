@@ -75,6 +75,16 @@ class AppState extends ChangeNotifier {
     return ok;
   }
 
+  /// Entsperren mit Fingerabdruck oder Gesicht (das Betriebssystem hat die Person schon geprüft).
+  bool get biometricOn => local['bio'] == true;
+
+  void unlockBiometric() {
+    if (lockEnabled && biometricOn) {
+      _unlocked = true;
+      notifyListeners();
+    }
+  }
+
   void lockNow() {
     if (lockEnabled && _unlocked) {
       _unlocked = false;
@@ -91,6 +101,7 @@ class AppState extends ChangeNotifier {
 
   void clearPin(String pin) {
     core.call({'cmd': 'lock_clear', 'pin': pin});
+    core.call({'cmd': 'set_local', 'key': 'bio', 'value': null});
     reload();
   }
 
@@ -190,9 +201,25 @@ class AppState extends ChangeNotifier {
         {'k': 'patch', 'c': 'status', 'i': 'current', 'v': {'battery': value}},
       ]);
 
-  void addRequest(String text) => submit([
-        {'k': 'put', 'c': 'requests', 'i': newId(), 'v': {'text': text}},
-      ], notify: true);
+  /// Minuten, nach denen eine Bitte von selbst verschwindet. 0 = bleibt, bis sie erledigt ist.
+  int get requestExpiryMin => (local['req_exp_min'] as num?)?.toInt() ?? 0;
+
+  /// [to]: Gerät, bei dem die Bitte angezeigt wird. Ohne Angabe bei allen.
+  void addRequest(String text, {String? to}) {
+    final exp = requestExpiryMin;
+    submit([
+      {
+        'k': 'put',
+        'c': 'requests',
+        'i': newId(),
+        'v': {
+          'text': text,
+          if (to != null) 'to': to,
+          if (exp > 0) 'exp': DateTime.now().millisecondsSinceEpoch + exp * 60000,
+        },
+      },
+    ], notify: true);
+  }
 
   void claimRequest(String id) => submit([
         {'k': 'claim', 'c': 'requests', 'i': id, 'v': {'k': 'taken', 'v': true}},
@@ -207,8 +234,20 @@ class AppState extends ChangeNotifier {
       ]);
 
   /// Offene Bitten, neueste zuerst.
-  List<MapEntry<String, Map<String, dynamic>>> get openRequests =>
-      items('requests').where((e) => e.value['done'] != true).toList().reversed.toList();
+  /// Offene Bitten, neueste zuerst: nicht erledigt, nicht abgelaufen, und für mich bestimmt
+  /// (an alle, an mich oder von mir).
+  List<MapEntry<String, Map<String, dynamic>>> get openRequests {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    bool shown(Map<String, dynamic> r) {
+      if (r['done'] == true) return false;
+      final exp = (r['exp'] as num?)?.toInt();
+      if (exp != null && now >= exp && r['taken'] != true) return false;
+      final to = r['to'] as String?;
+      return to == null || to == deviceId || r['_cby'] == deviceId;
+    }
+
+    return items('requests').where((e) => shown(e.value)).toList().reversed.toList();
+  }
 
   void raiseSos() => submit([
         {'k': 'put', 'c': 'sos', 'i': newId(), 'v': {'active': true}},

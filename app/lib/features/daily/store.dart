@@ -119,6 +119,7 @@ class ListSpec {
     this.extra,
     this.header,
     this.note,
+    this.visible,
   });
 
   final String title;
@@ -145,6 +146,9 @@ class ListSpec {
 
   /// Hinweis unter dem Titel, z. B. wer die Liste sieht.
   final String? note;
+
+  /// Blendet Einträge aus (z. B. vergangene Tage). Sie bleiben gespeichert.
+  final bool Function(Item item)? visible;
 }
 
 String two(int n) => n.toString().padLeft(2, '0');
@@ -183,4 +187,12 @@ List<String>? parseTimes(String input) {
   }
   out.sort();
   return out;
+}
+
+/// Uhrzeit eines Zeitstempels, z. B. „14:05 Uhr“.
+String shortClock(Object? millis) {
+  final ms = (millis as num?)?.toInt() ?? 0;
+  if (ms == 0) return '';
+  final t = DateTime.fromMillisecondsSinceEpoch(ms);
+  return '${two(t.hour)}:${two(t.minute)} Uhr';
 }

@@ -6,6 +6,7 @@ import 'collection_page.dart';
 import 'meds.dart';
 import 'report_page.dart';
 import 'store.dart';
+import 'visit_page.dart';
 
 const taskWhen = ['Heute', 'Morgen', 'Diese Woche', 'Ohne Termin'];
 const shopCats = ['Lebensmittel', 'Apotheke', 'Drogerie', 'Sonstiges'];
@@ -37,6 +38,92 @@ final eventsSpec = ListSpec(
   ].join(' ').trim(),
   doneKey: 'done',
   sort: _byDate,
+);
+
+const planLevels = ['Ruhe', 'Wenig Kraft', 'Kurz möglich', 'Guter Moment'];
+
+final planSpec = ListSpec(
+  title: 'Tagesplan',
+  icon: Icons.view_day_outlined,
+  store: const CircleStore('plan'),
+  addLabel: 'Zeitblock eintragen',
+  empty: 'Noch nichts geplant. Hier steht, wann Ruhe ist und wann etwas geht.',
+  note: 'Vergangene Tage werden ausgeblendet.',
+  fields: const [
+    FieldSpec('title', 'Was', FieldKind.text, hint: 'Mittagsruhe, Duschen, Besuch', required: true),
+    FieldSpec('date', 'Tag', FieldKind.date),
+    FieldSpec('time', 'Von', FieldKind.time),
+    FieldSpec('to', 'Bis', FieldKind.time),
+    FieldSpec('level', 'Wie viel geht da', FieldKind.choice, options: planLevels, initial: 'Ruhe'),
+  ],
+  titleOf: (i) => (i['title'] as String?) ?? '',
+  subtitleOf: (s, i) => [
+    dateText(i['date']),
+    if (i['time'] != null) i['to'] != null ? '${i['time']} bis ${i['to']} Uhr' : 'ab ${i['time']} Uhr',
+    (i['level'] as String?) ?? '',
+  ].where((t) => t.isNotEmpty).join(', '),
+  sort: _byDate,
+  visible: (i) => ((i['date'] as String?) ?? '9999').compareTo(dateKey(DateTime.now())) >= 0,
+);
+
+final deadlinesSpec = ListSpec(
+  title: 'Fristen',
+  icon: Icons.hourglass_bottom_outlined,
+  store: const CircleStore('deadlines', notify: true),
+  addLabel: 'Frist eintragen',
+  empty: 'Keine Fristen. Hier stehen Anträge, Widersprüche und Rezepte, die rechtzeitig erledigt sein müssen.',
+  fields: const [
+    FieldSpec('title', 'Was', FieldKind.text, hint: 'Widerspruch Pflegegrad', required: true),
+    FieldSpec('date', 'Bis wann', FieldKind.date),
+    FieldSpec('note', 'Notiz', FieldKind.multi),
+  ],
+  titleOf: (i) => (i['title'] as String?) ?? '',
+  subtitleOf: (s, i) {
+    final d = parseDate(i['date']);
+    final now = DateTime.now();
+    final days = d == null ? null : DateTime(d.year, d.month, d.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+    final taken = i['taken'] == true ? (i['taken_by'] == s.deviceId ? 'Du kümmerst dich' : '${s.nameOf(i['taken_by'] as String?)} kümmert sich') : '';
+    return [
+      'Frist: ${dateText(i['date'])}',
+      if (days != null && i['done'] != true) days < 0 ? 'überfällig' : (days > 1 ? 'noch $days Tage' : ''),
+      taken,
+      if (i['note'] != null) '\n${i['note']}',
+    ].where((t) => t.isNotEmpty).join(', ').replaceAll(', \n', '\n');
+  },
+  doneKey: 'done',
+  sort: _byDate,
+  extra: (context, s, id, item) => [
+    if (item['taken'] != true)
+      OutlinedButton(
+        onPressed: () => s.submit([
+          {'k': 'claim', 'c': 'deadlines', 'i': id, 'v': {'k': 'taken', 'v': true}},
+        ]),
+        child: const Text('Übernehme ich'),
+      ),
+  ],
+);
+
+final handoverSpec = ListSpec(
+  title: 'Übergabe',
+  icon: Icons.swap_horiz_outlined,
+  store: const CircleStore('handover', notify: true),
+  addLabel: 'Übergabe schreiben',
+  empty: 'Noch keine Übergaben. Hier schreibt, wer geht, was die Nächsten wissen sollten.',
+  fields: const [FieldSpec('text', 'Was war, was steht an', FieldKind.multi, hint: 'Hat um 12 gegessen. Tabletten sind genommen. Bitte um 15 Uhr lüften.', required: true)],
+  titleOf: (i) => (i['text'] as String?) ?? '',
+  subtitleOf: (s, i) => '${s.nameOf(i['_cby'] as String?)}, ${dateText(dateKey(DateTime.fromMillisecondsSinceEpoch(((i['_cat'] as num?) ?? 0).toInt())))} ${shortClock(i['_cat'])}',
+);
+
+final questionsSpec = ListSpec(
+  title: 'Fragen an die Ärztin',
+  icon: Icons.contact_support_outlined,
+  store: const CircleStore('questions'),
+  addLabel: 'Frage notieren',
+  empty: 'Noch keine Fragen. Notiere hier, was du beim nächsten Termin fragen willst.',
+  fields: const [FieldSpec('text', 'Frage', FieldKind.multi, required: true)],
+  titleOf: (i) => (i['text'] as String?) ?? '',
+  subtitleOf: (s, i) => 'von ${s.nameOf(i['_cby'] as String?)}',
+  doneKey: 'done',
 );
 
 final tasksSpec = ListSpec(
@@ -204,6 +291,9 @@ class DailyPage extends StatelessWidget {
     int openCount(String coll) => s.items(coll).where((e) => e.value['done'] != true).length;
     final eventsToday = s.items('events').where((e) => e.value['date'] == today && e.value['done'] != true).length;
     final due = medsDue(s).length;
+    final planToday = s.items('plan').where((e) => e.value['date'] == today).length;
+    final handovers = s.items('handover');
+    final lastHandover = handovers.isEmpty ? 'Noch keine' : 'Zuletzt von ${s.nameOf(handovers.last.value['_cby'] as String?)}';
 
     Widget tile(ListSpec spec, String info) => _HubTile(
           icon: spec.icon,
@@ -215,10 +305,20 @@ class DailyPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        tile(planSpec, planToday == 0 ? 'Heute nichts geplant' : '$planToday heute'),
         tile(eventsSpec, eventsToday == 0 ? 'Heute nichts' : '$eventsToday heute'),
         tile(tasksSpec, '${openCount('tasks')} offen'),
         tile(shopSpec, '${openCount('shop')} auf der Liste'),
         tile(medsSpec, due == 0 ? 'Nichts fällig' : '$due fällig'),
+        tile(handoverSpec, lastHandover),
+        tile(deadlinesSpec, '${openCount('deadlines')} offen'),
+        tile(questionsSpec, '${openCount('questions')} offen'),
+        _HubTile(
+          icon: Icons.door_front_door_outlined,
+          title: 'Besuchsregeln',
+          info: s.item('visit', 'rules') == null ? 'Noch nicht festgelegt' : visitSummary(s.item('visit', 'rules')!).first,
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const VisitPage())),
+        ),
         tile(wikiSpec, 'Wissen für Helfende'),
         tile(notesSpec, 'Für alle im Kreis'),
         tile(privateNotesSpec, 'Nur auf diesem Gerät'),
@@ -237,7 +337,7 @@ class DailyPage extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Termine, Aufgaben, Einkauf, Medikamente, Wiki und Notizen im Kreis sehen alle Mitglieder. Verschlüsselt, der Server liest nichts mit.',
+              'Alles hier außer Tagebuch, privaten Notizen und Arztbericht sehen alle Mitglieder des Kreises. Verschlüsselt, der Server liest nichts mit.',
               style: TextStyle(fontSize: 15, color: c.ink2, height: 1.3),
             ),
           ),

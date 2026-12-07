@@ -1,4 +1,5 @@
 import Flutter
+import LocalAuthentication
 import Security
 import UIKit
 import UserNotifications
@@ -84,6 +85,18 @@ public class KissenpostCorePlugin: NSObject, FlutterPlugin {
                     self.pendingPush = result
                     UIApplication.shared.registerForRemoteNotifications()
                 }
+            }
+        case "biometricAvailable":
+            result(LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil))
+        case "authenticate":
+            let context = LAContext()
+            context.localizedFallbackTitle = ""
+            guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+                result(false)
+                return
+            }
+            context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "Kissenpost entsperren") { ok, _ in
+                DispatchQueue.main.async { result(ok) }
             }
         case "clearNotifications":
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()

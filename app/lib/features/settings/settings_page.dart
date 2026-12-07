@@ -242,6 +242,27 @@ class _LockSettingsState extends State<_LockSettings> {
         if (on) ...[
           const SizedBox(height: 10),
           OutlinedButton(onPressed: () => _remove(s), child: const Text('Sperre ausschalten')),
+          const SizedBox(height: 10),
+          KpChoice(
+            selected: s.biometricOn,
+            onTap: () async {
+              if (s.biometricOn) {
+                s.setLocal('bio', false);
+                return;
+              }
+              final messenger = ScaffoldMessenger.of(context);
+              if (!await KpPlatform.biometricAvailable()) {
+                messenger.showSnackBar(const SnackBar(content: Text('Auf diesem Gerät ist kein Fingerabdruck und kein Gesicht eingerichtet.')));
+                return;
+              }
+              // Einmal bestätigen, damit nur einschaltet, wer sich auch ausweisen kann
+              if (await KpPlatform.authenticate()) s.setLocal('bio', true);
+            },
+            child: Text(
+              'Mit Fingerabdruck oder Gesicht entsperren: ${s.biometricOn ? 'Ja' : 'Nein'}',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+          ),
         ],
       ],
     );

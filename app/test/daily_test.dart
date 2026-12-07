@@ -210,4 +210,92 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+
+  test('Bitten: Ablauf und Empfänger', () {
+    final core = FakeCore(me: 'dev-ben', admin: false)..seedCircle(role: 'carer', name: 'Ben');
+    core.addMember('dev-mia', 'Mia', role: 'patient');
+    core.addMember('dev-cem', 'Cem');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    core.remote('dev-mia', {'k': 'put', 'c': 'requests', 'i': 'alle', 'v': {'text': 'Wasser'}});
+    core.remote('dev-mia', {'k': 'put', 'c': 'requests', 'i': 'mich', 'v': {'text': 'Tee', 'to': 'dev-ben'}});
+    core.remote('dev-mia', {'k': 'put', 'c': 'requests', 'i': 'cem', 'v': {'text': 'Post', 'to': 'dev-cem'}});
+    core.remote('dev-mia', {'k': 'put', 'c': 'requests', 'i': 'alt', 'v': {'text': 'Fenster', 'exp': now - 1000}});
+    core.remote('dev-mia', {'k': 'put', 'c': 'requests', 'i': 'frisch', 'v': {'text': 'Decke', 'exp': now + 60000}});
+    core.remote('dev-mia', {'k': 'put', 'c': 'requests', 'i': 'läuft', 'v': {'text': 'Suppe', 'exp': now - 1000, 'taken': true, 'taken_by': 'dev-ben'}});
+    final state = AppState(core);
+    expect(state.openRequests.map((e) => e.value['text']).toSet(), {'Wasser', 'Tee', 'Decke', 'Suppe'}, reason: 'nicht die für Cem, nicht die abgelaufene, aber die übernommene');
+
+    // Eigene Bitte mit Ablauf und Empfänger
+    core.local['req_exp_min'] = 30;
+    state.reload();
+    state.addRequest('Hilfe', to: 'dev-cem');
+    final mine = state.openRequests.firstWhere((e) => e.value['text'] == 'Hilfe').value;
+    expect(mine['to'], 'dev-cem');
+    expect((mine['exp'] as int) - now, inInclusiveRange(29 * 60000, 31 * 60000));
+  });
+
+  testWidgets('Bitte gezielt an eine Person senden', (tester) async {
+    final core = FakeCore()..seedCircle();
+    core.addMember('dev-ben', 'Ben');
+    tester.view.physicalSize = const Size(1200, 6000);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final state = AppState(core);
+    await tester.pumpWidget(KissenpostApp(state: state, sync: false));
+    await tester.pump();
+    await tester.tap(find.text('An: Alle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ben').last);
+    await tester.pumpAndSettle();
+    expect(find.text('An: Ben'), findsOneWidget);
+    await tester.tap(find.text('Verschwindet: nie von selbst'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('nach 1 Stunde'));
+    await tester.pumpAndSettle();
+    expect(core.local['req_exp_min'], 60);
+    await tester.tap(find.text('Wasser bitte'));
+    await tester.pump();
+    final r = state.openRequests.single.value;
+    expect(r['to'], 'dev-ben');
+    expect(r['exp'], isNotNull);
+    expect(find.textContaining('nur an Ben'), findsOneWidget);
+  });
+
+  testWidgets('Besuchsregeln festlegen und lesen', (tester) async {
+    final core = FakeCore()..seedCircle();
+    final state = await start(tester, core);
+    expect(find.text('Noch nicht festgelegt'), findsOneWidget);
+    await tester.tap(find.text('Besuchsregeln'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Regeln festlegen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('10 Minuten'));
+    await tester.tap(find.text('Leise sprechen: Nein'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.item('visit', 'rules')!['max'], '10 Minuten');
+    expect(find.text('Besuch höchstens 10 Minuten'), findsOneWidget);
+    expect(find.text('Bitte leise sprechen'), findsOneWidget);
+    expect(find.text('Bitte vorher ankündigen'), findsNothing);
+  });
+
+  testWidgets('Tagesplan blendet vergangene Tage aus, Fristen zeigen Überfälliges', (tester) async {
+    final core = FakeCore()..seedCircle();
+    final today = dateKey(DateTime.now());
+    core.remote('dev-me', {'k': 'put', 'c': 'plan', 'i': 'alt', 'v': {'title': 'Gestern geruht', 'date': '2020-01-01', 'level': 'Ruhe'}});
+    core.remote('dev-me', {'k': 'put', 'c': 'plan', 'i': 'neu', 'v': {'title': 'Mittagsruhe', 'date': today, 'time': '12:00', 'to': '14:00', 'level': 'Ruhe'}});
+    core.remote('dev-me', {'k': 'put', 'c': 'deadlines', 'i': 'd1', 'v': {'title': 'Widerspruch', 'date': '2020-01-01'}});
+    await start(tester, core);
+    expect(find.text('1 heute'), findsOneWidget);
+    await tester.tap(find.text('Tagesplan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mittagsruhe'), findsOneWidget);
+    expect(find.text('Heute, 12:00 bis 14:00 Uhr, Ruhe'), findsOneWidget);
+    expect(find.text('Gestern geruht'), findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fristen'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('überfällig'), findsOneWidget);
+  });
 }
