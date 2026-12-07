@@ -1,0 +1,152 @@
+# Sicherheitstest: Bericht (Stand 06.12.2026)
+
+## Umfang und Grenzen
+Geprüft wurden der klickbare Prototyp (`design/Kissenpost.dc.html`) und das Sicherheitskonzept (`SECURITY.md`, `API.md`).
+**Kein Penetrationstest eines Produktivsystems:** Server und native Apps existieren noch nicht. Dafür steht unten ein Testplan, der vor dem Start mit dem echten Build durchgeführt werden muss, idealerweise von einem externen Prüfer.
+
+Methoden: manuelles Code-Review der gesamten Logik, statische Prüfungen (Syntax, Template-Struktur, verbotene Funktionen wie `innerHTML`/`eval`, unsichere Zufallszahlen), automatisierte Ablauftests im Browser (45 Prüfungen), Bedrohungsmodell-Abgleich.
+
+## Ergebnis der Ablauftests (alle bestanden)
+Ein-Tipp- und Auswahl-Bitten, Notruf nach 2 s Halten, Live-Bestätigung, Entwarnung, Sprachnachrichten-Sperre bei „Nur Text“, Übernehmen mit Bestätigungs-Animation, Zugang entziehen mit Rückfrage, Neu-Einladung, Code finden, Sicherheitsnummer gleich auf beiden Geräten, Beitritt erst nach Bestätigung, benutzter Code abgelehnt, Sperre nach 5 Fehlversuchen (auch für gültige Codes), temporärer Gast sieht weder Gruppenchat noch Planer/Aufgaben, App-Sperre nach Neustart, Daten nach Neustart erhalten (verschlüsselt), Planer-Validierung, überlappende Zeitblöcke werden korrekt geteilt. Zusätzlich: alle 18 Seiten bei Textgröße „Maximal“ ohne horizontales Scrollen, Kontrast in allen 4 Farbschemas mindestens 5,3 : 1.
+
+## Befunde
+| # | Schwere | Befund | Status |
+|---|---|---|---|
+| 1 | Hoch | Daten lagen unverschlüsselt im Browser-Speicher | Behoben: AES-256-GCM, Schlüssel nicht exportierbar in IndexedDB |
+| 2 | Hoch | Einladungscode allein reichte für den Beitritt | Behoben: Beitrittsanfrage, gepflegte Person vergleicht Sicherheitsnummer und bestätigt |
+| 3 | Hoch | Speichern brach wegen Fehler ab, Daten gingen verloren | Behoben |
+| 4 | Mittel | Wiederherstellungswörter und Einladungscodes mit unsicherem Zufall (`Math.random`) | Behoben: `crypto.getRandomValues` mit Rejection Sampling, keine Verzerrung |
+| 5 | Mittel | Passwort-Vorschlag hatte nur etwa 16 Bit Zufall, wurde aber als „Stark“ angezeigt | Behoben: 5 Wörter plus Zahl (Prototyp etwa 46 Bit, mit 2.048er-Liste etwa 62 Bit) |
+| 6 | Mittel | Einladungscodes mehrfach nutzbar, Ablauf nicht geprüft | Behoben: einmalig, 24 h gültig, danach einheitliche Fehlermeldung |
+| 7 | Mittel | Kein Schutz gegen Durchprobieren von Codes | Behoben im Prototyp: 5 Versuche, dann 15 Min Sperre. Echt: serverseitig (siehe API.md) |
+| 8 | Mittel | „Zugang entziehen“ wirkte bei regulären Mitgliedern nicht | Behoben: entfernt wirklich, neuer Kreisschlüssel, Farbe frei, Liste „Entfernt“, Rückkehr nur mit neuer Einladung, entfernte Person sieht „Zugang beendet“ |
+| 9 | Mittel | App-Sperre ließ sich durch Neuladen umgehen | Behoben: Sperre greift beim Start (Modus „Beim Öffnen“). Neu: drei Stufen je Rolle, siehe README |
+| 10 | Niedrig | Chat-Zugriff hing nur an der Oberfläche, ein temporärer Gast konnte theoretisch einen fremden Verlauf öffnen | Behoben: Zugriff wird bei jeder Anzeige geprüft. Echt: getrennte MLS-Gruppen |
+| 11 | Niedrig | Text versprach 2.048 Wörter, Prototyp nutzt 250 | Behoben: Text ehrlich, echte Liste in Phase 3 |
+| 12 | Niedrig | Foto-Upload ohne Typ- und Größenprüfung | Behoben: nur Bilder bis 15 MB, wird auf 160 px verkleinert |
+| 13 | Niedrig | Fehler beim Kopieren in die Zwischenablage blieb unbehandelt | Behoben |
+| 14 | Info | Alte unverschlüsselte Demo-Daten (`kissenpost-proto-v1`) liegen noch im Browser | Nur Beispieldaten. Echte App: Migration löscht Altbestände |
+| 15 | Info | Demo-PIN akzeptiert beliebige 4 Ziffern, Test-Codes sind mehrfach nutzbar | Gewollt für die Vorführung, in der App nicht vorhanden |
+
+**Injektionstest (bestanden):** In Chat und Bitten wurden eingegeben: `<img src=x onerror=…>`, `"><svg onload=…>`, `<script>…</script>`, `</style><style>body{display:none}</style>`, `{{ meName }}` (Template-Platzhalter), `javascript:alert(1)`. Ergebnis: alles erscheint als normaler Text, nichts wird ausgeführt, keine Elemente entstehen, Layout bleibt intakt, Platzhalter werden nicht ausgewertet. Grund: Texte werden nur als Textknoten ausgegeben. Python/SQL: Der Server bekommt nur verschlüsselte Pakete und führt nichts davon aus; Datenbankzugriffe im Server ausschließlich mit Parametern (sqlx), nie per String-Verkettung. Arztbericht-PDF: Text wird als Text gesetzt, keine Formulare oder Skripte im PDF. Regeln für den echten Build: keine HTML-Darstellung von Nutzertext (in Flutter ohnehin Text-Widgets), Links aus Nachrichten nur als reiner Text oder mit Bestätigung und nur `https:`, Content-Security-Policy auf der Website.
+
+Positiv: Keine Ausgabe von Nutzertext als HTML (kein `innerHTML`, kein `eval`), keine externen Anfragen (Schriften lokal), Notruf ohne Entsperren immer mit 5-s-Countdown, sensible Seiten für temporäre Gäste ausgeblendet.
+
+## Testplan für den echten Build (vor dem Start Pflicht)
+**Server** (OWASP ASVS Stufe 2, für Auth/Krypto Stufe 3)
+- Anmeldung per Geräteschlüssel: Replay, abgelaufene Tokens, fremde Geräte-ID.
+- Einladungen: Durchprobieren (Rate-Limits), gleichzeitiges Einlösen, Einlösen nach Rückzug, einheitliche Antworten (keine Hinweise, ob ein Code existiert).
+- Gruppen: Commit mit falscher Epoch, Nachrichten an Gruppen ohne Mitgliedschaft, Zugriff nach Ablauf (`410`), Blob-Zugriff ohne Gruppe.
+- Metadaten: Was sieht der Server? Logs ohne IP und ohne Inhalte, Push-Payload nur IDs.
+- Last und Missbrauch: Flut an Nachrichten, große Blobs, WebSocket-Verbindungen.
+- Infrastruktur: TLS-Konfiguration, Header, offene Ports, SSH nur per Schlüssel und WireGuard, Backups verschlüsselt und Wiederherstellung getestet.
+
+**Apps** (OWASP MASVS Stufe 2 plus Resilienz)
+- Speicher: SQLCipher-Datei ohne Schlüssel unlesbar, Schlüssel nur im Hardware-Speicher, keine Daten in Logs, Backups des Betriebssystems ausgeschlossen.
+- Sperrbildschirm und Widgets zeigen keine sensiblen Inhalte, App-Switcher-Vorschau abgedeckt.
+- Mitteilungen: Inhalt erst auf dem Gerät entschlüsselt, „Inhalte verbergen“ greift.
+- Entfernen und Ablauf: Gerät des Gastes löscht Daten, auch wenn es zum Ablaufzeitpunkt offline war.
+- Wiederherstellung: falsche Wörter, Prüfsumme, Shamir mit zu wenigen Anteilen.
+
+**Kryptografie**
+- Review der OpenMLS-Einbindung durch Fachleute, Test-Vektoren, Nachweis: entfernte Mitglieder können nach dem Commit nichts mehr entschlüsseln.
+- 24-h-Schlüsselwechsel auch, wenn das Gerät der gepflegten Person lange offline ist.
+
+**Lieferkette**
+- `cargo audit`, `flutter pub outdated`, Abhängigkeiten pinnen, Builds reproduzierbar, Signaturschlüssel getrennt und gesichert.
+
+## Empfehlung
+Vor der ersten echten Nutzung: externer Penetrationstest von Server und Apps plus Krypto-Review. Danach jährlich und bei größeren Änderungen. Ein Kontakt für Sicherheitsmeldungen (`security.txt`) gehört auf die Website.
+
+## Zweite Prüfung (06.12.2026): Prototyp, Relay-Server, Kern, Betrieb
+Zwei Durchgänge: erst Befunde suchen und beheben, dann alle Änderungen erneut gegenlesen. Der Rust-Code wurde hier nicht kompiliert: vor dem Einsatz muss die CI (`cargo clippy`, `cargo test`) grün sein.
+
+### Behoben
+| # | Schwere | Bereich | Befund | Lösung |
+|---|---|---|---|---|
+| 16 | Hoch | Prototyp | Ließ sich der Speicher nicht entschlüsseln, startete die App leer und überschrieb beim nächsten Speichern alle Daten | Kopie des Chiffrats bleibt erhalten, deutliche Meldung, Speicherfehler werden gemeldet |
+| 17 | Hoch | Prototyp | Notruf ohne Netz meldete „gesendet, alle werden alarmiert“ | Ehrliche Meldung mit Hinweis auf 112, keine vorgetäuschte Bestätigung |
+| 18 | Hoch | Prototyp | Rechte „Standard“ und „Eingeschränkt“ wurden nicht durchgesetzt: alle Pflegepersonen sahen Medikamente und Ordner | Seiten, Navigation und Widget prüfen jetzt die Rechte der Person |
+| 19 | Mittel | Prototyp | Beitritt unter dem Namen eines Mitglieds (z. B. „Anke“) übernahm dessen Identität, Chats und Rechte | Vergebene Namen werden abgelehnt |
+| 20 | Mittel | Prototyp | Modus „Nur sensible Bereiche“: nach Neuladen blieb z. B. das Tagebuch ohne Entsperren offen | Start immer auf „Heute“ |
+| 21 | Mittel | Prototyp | Nach „Zugang entziehen“ blieben Tagebuch-Freigabe, Wiederherstellungs-Rolle und „geprüft“ bestehen und galten bei erneuter Einladung sofort wieder | Werden beim Entziehen entfernt |
+| 22 | Mittel | Prototyp | Verschlüsselter Export enthielt die Wiederherstellungswörter (Passwort schwächer als der Schlüssel) | Nicht mehr im Export |
+| 23 | Mittel | Prototyp | Temporäre Gäste konnten den Medikamentenplan ändern | Nur abhaken, nicht ändern |
+| 24 | Niedrig | Prototyp | Eigene Meldung für zurückgezogene Codes verriet, dass der Code existierte (Server antwortet einheitlich) | Einheitliche Meldung, zählt als Fehlversuch |
+| 25 | Niedrig | Prototyp | Sperre nach Fehlversuchen blockierte auch den QR-Scan, obwohl der Text ihn als Ausweg nennt | QR-Scan ist ausgenommen (trägt 256-bit-Geheimnis) |
+| 26 | Niedrig | Prototyp | Einladungscodes nutzten ein anderes Alphabet als der Kern (L und U möglich), Sicherheitsnummer 3×4 statt 4×3 Ziffern | An `core` angeglichen |
+| 27 | Niedrig | Prototyp | Sprachbefehl „Hilfe beim Aufstehen“ startete den Notruf, alte Klartext-Daten wurden nie gelöscht, Eingaben und Dokumente ohne Längen- und Größengrenze | Behoben |
+| 28 | Hoch | Server | Jeder konnte die Anmeldung eines fremden Geräts stören: neue Challenge überschrieb die alte, ein falscher Verify-Versuch löschte sie | Challenge wird nicht überschrieben und erst nach gültiger Signatur verbraucht, Limit für Verify |
+| 29 | Hoch | Server | Kein Limit für Nachrichten: ein Mitglied (auch temporär) konnte Platte füllen und alle mit Push fluten | Limits je Gerät, Notrufe mit eigenem Kontingent, 5 GB je Kreis |
+| 30 | Mittel | Server | Jedes angemeldete Gerät konnte die KeyPackages eines anderen leerräumen (niemand kann es mehr einladen) | Letztes KeyPackage bleibt (last resort) |
+| 31 | Mittel | Server | Limits je IP waren mit IPv6 wirkungslos (ein Anschluss hat Milliarden Adressen), erster statt letzter `X-Forwarded-For`-Eintrag | /64-Netz, letzter Eintrag |
+| 32 | Mittel | Server | Gerät löschen oder Herabstufen konnte einen Kreis ohne Admin hinterlassen. Verwaiste Kreise und ihre Dateien wurden nie gelöscht | `409 last_admin` oder ausdrückliches Auflösen, stündliches Aufräumen |
+| 33 | Mittel | Server | Anmelde-Signatur ohne Zweckbindung: ein böswilliger Server hätte sich beliebige 32 Byte signieren lassen können | Fester Vorsatz `kissenpost-auth-v1` |
+| 34 | Niedrig | Server | WebSocket blieb nach Ablauf der Sitzung unbegrenzt offen, ungültige Identitätsschlüssel wurden angenommen, doppelte Einladungs-ID ergab 500 | 12 h Höchstdauer, Prüfung bei Registrierung, 409 |
+| 35 | Niedrig | Betrieb | Container ohne Härtung, Protokolle unbegrenzt, keine Größengrenze im Proxy, Sicherungen mit offener Dateimaske, CI ohne Rechtebegrenzung und ohne `cargo audit` für den Server | Behoben |
+
+### Zuvor offen, jetzt umgesetzt (dritte und vierte Runde)
+| # | Befund | Lösung |
+|---|---|---|
+| A | Sicherheitsnummer mit 12 Ziffern gegen böswilligen Server zu kurz | Commit-Reveal-Verfahren in `core/src/safety.rs`, drei neue Schritte unter `/v1/invites`, beschrieben in SECURITY.md. 12 Ziffern bleiben |
+| B | Kurzcode offline errechenbar, `circle_salt` beim Beitretenden unbekannt | Salt entfernt. Kurzcode ist ausdrücklich nur Treffpunkt, Vergleich der Sicherheitsnummer dort Pflicht. QR-Weg mit Nachweis über das 256-bit-Geheimnis (`qr_proof`) |
+| C | Jedes Mitglied konnte Dateien löschen | Nur noch hochladendes Gerät oder Admin |
+| D | Versionen nicht festgeschrieben | Build und CI verlangen `Cargo.lock` (`--locked`), `tool/pin.sh` schreibt Lockfiles, Image-Digests und Action-Commits fest, Dependabot hält sie aktuell. **Noch zu tun: `tool/pin.sh` einmal ausführen und einchecken**, vorher schlägt der Build bewusst fehl |
+| E | Backups nie gelöscht | Löschung nach 400 Tagen ohne Erneuerung. Die App muss ihr Backup mindestens monatlich neu hochladen |
+| F | Wortliste fehlte | 2.048 Wörter in `core/assets/wordlist_de.txt`, fest eingebaut und getestet. **Noch zu tun: einmal von einem Menschen gegenlesen** |
+| G | Schwache Passwörter als „Stark“ bewertet | Bekannte Muster werden abgelehnt, „Stark“ erst ab 4 Wörtern oder 14 Zeichen mit 3 Zeichenarten. In der App zusätzlich zxcvbn |
+| H | „Heute“ zeigte eingeschränkten Pflegepersonen Medikamente | Karten und Neuigkeiten richten sich nach den Rechten |
+
+Weitere Funde dieser Runden:
+| # | Schwere | Bereich | Befund | Lösung |
+|---|---|---|---|---|
+| 36 | Hoch | App (Flutter) | Notruf-Knopf meldete „Hilfe ist alarmiert“, obwohl diese Version noch nichts sendet | Ehrlicher Hinweis, bis der Versand eingebaut ist |
+| 37 | Niedrig | App (Flutter) | Code-Eingabe lehnte O, I und L ab, der Kern nimmt sie als 0 und 1 an. Rollenwechsel ohne Benachrichtigung der Oberfläche | Angeglichen |
+| 38 | Niedrig | Prototyp | Meldung beim Notruf ohne Netz verwies auf 112, obwohl der Notruf an den Pflegekreis geht | Text verweist auf den Kreis |
+| 39 | Niedrig | Doku | SECURITY.md und API.md wichen vom Server ab (Geheimnis 128 statt 256 bit, „20 Versuche je Einladung“, IP-Hash 24 h, Auto-Sperre 1/5/15 Min) | Angeglichen |
+
+## Fünfte Runde (Kamera, Bilder, erneute Durchsicht)
+| # | Schwere | Bereich | Befund | Lösung |
+|---|---|---|---|---|
+| 40 | Mittel | Server | Bilder und Dateien blieben dauerhaft auf dem Server | Nur noch Zwischenstation: Löschen nach Empfangsbestätigung aller Geräte, spätestens nach 30 Tagen. Nicht im Server-Backup |
+| 41 | Niedrig | App | Kamera-Berechtigung war vorgesehen, wird aber nicht gebraucht | Entfernt. Bilder über die Fotoauswahl, QR über die Kamera-App und `kissenpost://invite` |
+| 42 | Hoch | Konzept | Rechte waren nicht überall Kryptografie: Stufe „Standard“ lag mit Medikamenten und Ordner in derselben Gruppe, das Tagebuch hing an der Stufe statt an der Einzelfreigabe | Neue Gruppe `full`, Tagebuch-Gruppe nach Einzelfreigabe (ARCHITECTURE.md, DATA_MODEL.md) |
+| 43 | Niedrig | Doku | DEPENDENCIES.md nannte Pakete, die der Server nicht nutzt, und verschwieg genutzte. ARCHITECTURE.md nannte `apps/kissenpost/` statt `app/` | Angeglichen |
+| 44 | Hoch | Prototyp | Pflegepersonen konnten in den Einstellungen offene Einladungen sehen und zurückziehen, Entfernte neu einladen und Miras Vertrauenspersonen ändern | Nur noch für die gepflegte Person |
+| 45 | Mittel | Prototyp | Pflegepersonen konnten im Planer Miras Ruhezeiten überschreiben | Pflegepersonen tragen nur Termine ein |
+| 46 | Mittel | Server | Ein Mitglied konnte mit ungültigen Commits den Zähler hochtreiben und den Kreis blockieren. Temporäre Gäste durften Commits senden | Commits nur von festen Mitgliedern, Zähler-Regel für Clients in API.md |
+| 47 | Mittel | Server | Backups bis 25 MB, 20 je Stunde und Gerät: Datenbank ließ sich füllen | 8 MB, 6 je Stunde |
+
+Offen: cargo-deny mit `deny.toml`, Eingabe der Telefonnummern für den Notruf ohne Internet, Annahme des Links `kissenpost://invite` in der App (Phase 4).
+
+## Sechste Runde: jeder Bildschirm gelesen, alle Abläufe automatisch durchgespielt
+Methode diesmal: die komplette Oberfläche Bildschirm für Bildschirm gelesen (vorher nur per Skript durchsucht) und die Logik ohne Browser ausgeführt. 84 Ausgangslagen (jede Seite in jeder Rolle, jede Einrichtungsstufe), rund 5.000 zufällige Bedienschritte, dazu 43 gezielte Prüfungen zu Notruf, Beitritt, Rechten, Sperren und Passwörtern. Ergebnis nach den Korrekturen: kein Absturz, alle 43 bestanden.
+
+| # | Schwere | Befund | Lösung |
+|---|---|---|---|
+| 48 | Hoch | Temporäre Gäste bekamen ohne Zutun Einkauf, Wiki (mit Diagnosen) und Medikamente, obwohl die Einladung „keine sensiblen Daten“ verspricht | Standard: nichts freigegeben. Texte im Gast-Bereich nennen genau, was freigegeben ist |
+| 49 | Hoch | Wiki-Abschnitt „Medikamente“ war für Stufe „Standard“ und Gäste sichtbar, obwohl Medikamente gesperrt sind | Abschnitt folgt dem Medikamenten-Recht |
+| 50 | Hoch | Ruhe-Bildschirm und Widgets zeigten Pflegenden ohne Entsperren Medikamentennamen und den Text von Bitten | Mit „Inhalte verbergen“ (Standard) nur noch „eine Bitte ist offen“ und die Uhrzeit |
+| 51 | Hoch | Wiederherstellungsschlüssel war in den Einstellungen ohne Face ID oder PIN sichtbar und blieb nach Neuladen offen | Erst nach Entsperren, wird nie gespeichert |
+| 52 | Mittel | „Sicherheitsnummer prüfen“ setzte mit einem Tipp „geprüft“, ohne eine Nummer zu zeigen. Daneben stand eine feste „Nummer des Kreises“ | Prüfung zeigt eine frische Nummer mit „Stimmt“ und „Stimmt nicht“, feste Nummer entfernt |
+| 53 | Mittel | Notruf-Kachel in der Widget-Vorschau löste auch auf dem Gerät einer Pflegeperson einen „Notruf von Mira“ aus | Nur auf Miras Gerät |
+| 54 | Mittel | Notruf bei leerem Kreis meldete „alle werden alarmiert“ | Klare Meldung, dass niemand im Kreis ist |
+| 55 | Mittel | „Import“ meldete Erfolg ohne Datei, „Gerät entfernen“ meldete „gesperrt“ nach einem Tipp | Ehrliche Hinweise, dass der Prototyp hier nichts tut |
+| 56 | Mittel | Tagebuch-Freigabe an eine Person mit Stufe „Eingeschränkt“ wurde angezeigt, wirkte aber nicht | Einzelfreigabe gilt unabhängig von der Stufe |
+| 57 | Niedrig | Temporäre Gäste mussten einen Wiederherstellungsschlüssel bestätigen, obwohl ihre Daten ohnehin gelöscht werden. Schritt 5 sagte „Du bist dabei“ vor Miras Bestätigung | Schlüssel entfällt für Gäste, Überschrift geändert |
+| 58 | Niedrig | Chat-Nachrichten waren auf 200 Zeichen begrenzt (Nebenwirkung der Längengrenzen aus Runde 1) | 4.000 Zeichen |
+| 59 | Niedrig | Entfernte Mira eine eigene Bitte, meldete die App dem Kreis „Erledigt“ | „Bitte zurückgezogen“ |
+| 60 | Niedrig | Puls ohne Plausibilitätsgrenze, negativer Anstieg als „+-5“, Arztbericht mit „Von“ nach „Bis“, „Notfallplan“-Knopf ohne Wirkung bei fehlendem Recht, Absturz bei leerer Mehrfach-Bitte, Text zum Einladungscode versprach einen Schlüsselaustausch | Behoben |
+
+
+## Siebte Runde (06.12.2026): erster Bau- und Testlauf
+Kern und Server wurden erstmals kompiliert und ausgeführt. Der Server lief dabei gegen ein echtes PostgreSQL 16, der neue Integrationstest `server/tests/api.rs` spielt alle Endpunkte durch, auch Angriffsfälle aus dem Testplan oben (Replay der Anmeldung, Signatur ohne Zweck-Vorsatz, fremde Signatur, zweites Einlösen, Einlösen nach Rückzug, Offenlegung vor Antwort, Commit mit falscher Epoche, Gast-Commit, Welcome an Nicht-Mitglied, Zugriff nach Ablauf `410`, Blob-Zugriff ohne Gruppe, Rate-Limit je IP und je IPv6-/64-Netz). Ergebnis: alle Prüfungen bestanden, keine Änderung an der Server-Logik nötig.
+
+| # | Schwere | Bereich | Befund | Lösung |
+|---|---|---|---|---|
+| 60 | Mittel | Lieferkette | `curve25519-dalek` 4.1.3 (über `ed25519-dalek` 2) mit RUSTSEC-2026-0620 (Rechenfehler im AVX-512-Pfad; auf stabilem Rust nicht einkompiliert, trotzdem behoben) | `ed25519-dalek` 3, `curve25519-dalek` 5.1 |
+| 61 | Info | Lieferkette | `cargo audit` meldet `rsa` (RUSTSEC-2023-0071) und `libsqlite3-sys` (RUSTSEC-2026-0459). Beide stehen nur in `Cargo.lock` (optionale Treiber von sqlx 0.8) und werden nie gebaut (`cargo tree -i … --target all -e all` leer) | Begründet ignoriert in `server/.cargo/audit.toml`, erledigt sich mit sqlx 0.9 |
+| 62 | Niedrig | CI | `clippy -D warnings` schlug fehl (`type_complexity`), Server hatte keine Tests, CI-Schritte ohne `pipefail` | Typ-Alias, Integrationstest mit Postgres-Dienst in der CI, `shell: bash` |
+| 63 | Niedrig | Betrieb | `check.sh` lief ohne `.env` mit leerer Domain weiter | Klare Fehlermeldung |
+
+Nicht geprüft in dieser Runde: die Flutter-App (kein Flutter-SDK in der Bauumgebung) und das Docker-Image selbst (kein Zugriff auf Docker Hub). Beides prüft die CI beim ersten Push.

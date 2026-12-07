@@ -1,0 +1,18 @@
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	# Keine Zugriffslogs: keine IP-Adressen auf der Platte
+	log {
+		output discard
+	}
+	# Größte erlaubte Anfrage: ein Blob mit 25 MB
+	request_body {
+		max_size 27MB
+	}
+	reverse_proxy relay:8080
+}

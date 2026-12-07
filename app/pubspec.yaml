@@ -1,0 +1,36 @@
+name: kissenpost
+description: Pflegekreis bei ME/CFS und POTS.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  # Phase 2 bis 5 (siehe docs/ARCHITECTURE.md):
+  # flutter_rust_bridge, go_router, flutter_riverpod, flutter_local_notifications,
+  # local_auth, wakelock_plus, speech_to_text, flutter_tts, home_widget,
+  # qr_flutter, pdf, printing (kein QR-Scanner: das übernimmt die Kamera-App des Handys)
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  # Flutter liest kein WOFF2. Atkinson Hyperlegible Next als TTF von Google Fonts
+  # nach assets/fonts/ legen und dann einkommentieren:
+  # fonts:
+  #   - family: AtkinsonHyperlegibleNext
+  #     fonts:
+  #       - asset: assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf
+  #       - asset: assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf
+  #         weight: 700
+  #       - asset: assets/fonts/AtkinsonHyperlegibleNext-ExtraBold.ttf
+  #         weight: 800

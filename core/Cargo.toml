@@ -1,0 +1,25 @@
+[package]
+name = "kissenpost-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Gemeinsamer Kern von Kissenpost: Einladungen, Wiederherstellung, Exporte, Sicherheitsnummern"
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+rand = "0.8"
+sha2 = "0.10"
+hmac = "0.12"
+hkdf = "0.12"
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+zeroize = "1"
+thiserror = "1"
+
+# Phase 3 (siehe docs/ROADMAP.md):
+# openmls = "0.6"
+# automerge = "0.5"
+# rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
+# flutter_rust_bridge = "=2.7.0"

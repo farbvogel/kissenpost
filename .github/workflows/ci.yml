@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# Versionen sind festgeschrieben: Cargo.lock, Image-Digests und Action-Commits.
+# Erzeugen und erneuern mit tool/pin.sh, Updates schlägt Dependabot vor.
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: core, shell: bash } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: test -f assets/wordlist_de.txt
+      - run: cargo install cargo-audit --locked && cargo audit
+
+  server:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: server, shell: bash } }
+    services:
+      # Echte Datenbank für tests/api.rs
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kissenpost
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: kp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kissenpost -d kp_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://kissenpost:test@127.0.0.1:5432/kp_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo install cargo-audit --locked && cargo audit
+      - run: docker build -t kissenpost-relay .
+
+  app:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app, shell: bash } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { channel: stable, cache: true }
+      - run: if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
+      - run: flutter analyze
+      - run: flutter test

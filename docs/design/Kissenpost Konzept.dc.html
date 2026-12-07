@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="./fonts/fonts.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html{font-size:18px}
+html,body{margin:0;background:#121110;color:#ebe6dd}
+body{font-family:'Atkinson Hyperlegible Next','Atkinson Hyperlegible',system-ui,sans-serif;line-height:1.55;overflow-wrap:break-word}
+*{box-sizing:border-box}
+a{color:#ebe6dd;text-decoration:underline;text-underline-offset:3px}
+a:hover{color:#b5afa5}
+:focus-visible{outline:3px solid #9db8ff;outline-offset:2px}
+</style>
+</helmet>
+<main style="max-width:48rem;margin:0 auto;padding:2rem 1.1rem 4rem;display:flex;flex-direction:column;gap:2.2rem">
+<div style="display:flex;flex-direction:column;gap:0.6rem">
+<a href="Kissenpost.dc.html" style="font-weight:700">← Zurück zum Prototyp</a>
+<h1 style="margin:0;font-size:2rem;line-height:1.15;text-wrap:balance">Kissenpost: Synchronisation, Sicherheit &amp; Ideen</h1>
+<p style="margin:0;color:#b5afa5;text-wrap:pretty">Empfehlungen zur Technik und Vorschläge für weitere Funktionen.</p>
+</div>
+
+<section style="display:flex;flex-direction:column;gap:0.8rem">
+<h2 style="margin:0;font-size:1.4rem">1. Synchronisation: Empfehlung</h2>
+<p style="margin:0;text-wrap:pretty"><strong>Lokal-first + Ende-zu-Ende-verschlüsseltes Relay („Zero-Knowledge-Server“).</strong> Jedes Gerät hält die vollständigen Daten verschlüsselt lokal. Der Server speichert und verteilt nur verschlüsselte Pakete, er kann nichts lesen.</p>
+<ul style="margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.45rem">
+<li><strong>Warum nicht reines Peer-to-Peer?</strong> Handys schlafen, wechseln Netze und sind oft offline. Dann kommt ein Notruf nicht an. Push-Mitteilungen auf iOS und Android brauchen ohnehin einen Server (APNs/FCM). Ohne Server ist „alle immer auf demselben Stand“ nicht zuverlässig möglich.</li>
+<li><strong>Datenmodell:</strong> CRDTs (z. B. Automerge oder Yjs). Gleichzeitige Änderungen, z. B. zwei Personen übernehmen dieselbe Aufgabe, werden ohne Datenverlust zusammengeführt. Offline-Änderungen werden später synchronisiert.</li>
+<li><strong>Verschlüsselung im Kreis:</strong> MLS-Protokoll (RFC 9420) für Gruppen bzw. Signal-Protokoll. Neue Schlüssel, wenn jemand den Kreis verlässt.</li>
+<li><strong>Push ohne Inhalt:</strong> Der Server schickt nur „Es gibt Neues“. Das Gerät holt und entschlüsselt den Inhalt selbst. Notrufe nutzen kritische Warnungen (iOS Critical Alerts, Android-Kanal mit hoher Priorität).</li>
+<li><strong>Server-Standort:</strong> EU/Deutschland, DSGVO, Auftragsverarbeitung. Gesundheitsdaten fallen unter Art. 9 DSGVO. Optional kann der Relay-Server selbst gehostet werden.</li>
+</ul>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:0.8rem">
+<h2 style="margin:0;font-size:1.4rem">2. Sicherheit (Pflicht)</h2>
+<ul style="margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.45rem">
+<li>Lokale Datenbank verschlüsselt (SQLCipher / AES-256). Schlüssel im Secure Enclave bzw. Android Keystore.</li>
+<li>App-Sperre per Biometrie/PIN, automatische Sperre nach Inaktivität. Inhalte in Mitteilungen standardmäßig verborgen.</li>
+<li>Wiederherstellung nur über 12-Wort-Schlüssel oder Vertrauensperson (Social Recovery). Der Anbieter hat keinen Zugriff.</li>
+<li>Exporte und Importe als verschlüsselte Datei (.kissenpost, Passwort + Argon2). Arzt-PDF optional mit Passwort.</li>
+<li>Rechte pro Person und Bereich, z. B. „Lea sieht kein Tagebuch“. Sicherheitsnummer beim Beitritt prüfen.</li>
+<li>Gerät aus der Ferne entfernen. Keine Analytics, kein Tracking, keine Werbe-SDKs. Externe Sicherheitsprüfung vor dem Start.</li>
+</ul>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:0.8rem">
+<h2 style="margin:0;font-size:1.4rem">3. Was bei ME/CFS &amp; POTS wichtig ist und wie die App reagiert</h2>
+<ul style="margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.45rem">
+<li><strong>PEM (Verschlechterung nach Belastung), oft 12 bis 72 Std. verzögert:</strong> Tagebuch erfasst PEM. Nach Crash- oder Termintagen plant der Planer Puffertage ein.</li>
+<li><strong>Pacing / Energiegrenzen:</strong> Energie-Skala 0 bis 10 und Belastbarkeitsfenster im Planer. Kontakte nur in „Kurz offen“ oder „Gutes Fenster“.</li>
+<li><strong>Licht- und Geräuschempfindlichkeit:</strong> Reizarmer Nachtmodus als Standard, keine Animationen, Ruhezeiten schalten Mitteilungen stumm.</li>
+<li><strong>Brain Fog:</strong> Große Knöpfe, Symbole mit Beschriftung, Ein-Tipp-Bitten, Sprache statt Tippen, Ja/Nein-Schnellantworten.</li>
+<li><strong>POTS / Orthostase:</strong> Puls-Check liegend/stehend (Anstieg ab 30/min markiert), Trink- und Salzzähler, Zeit aufrecht.</li>
+<li><strong>Schwerstbetroffene:</strong> Bedienung liegend mit einer Hand, Sprachbefehl und Widget für den Notruf, Crash-Ansicht mit nur 6 Knöpfen.</li>
+</ul>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:0.8rem">
+<h2 style="margin:0;font-size:1.4rem">4. Weitere Vorschläge</h2>
+<ul style="margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.45rem">
+<li><strong>Besuchsregeln:</strong> Max. Dauer, Lautstärke, Duftfrei, wird Pflegenden vor jedem Besuch angezeigt.</li>
+<li><strong>Medikamenten-Erinnerung</strong> mit Abhaken durch Gepflegte oder Pflegende, sichtbar für alle.</li>
+<li><strong>Übergabe-Notiz</strong> beim Schichtwechsel zwischen Pflegenden (z. B. Anke → Tom).</li>
+<li><strong>Wearable-Anbindung</strong> (Apple Health / Health Connect): Puls und Schritte automatisch, Hinweis beim selbst gesetzten Schritt-Limit. Bewusst ohne medizinische Bewertung (siehe Medizinprodukt).</li>
+<li><strong>Behörden-Ordner:</strong> Pflegegrad, Anträge, Fristen, Atteste, verschlüsselt, mit Fristen-Erinnerung.</li>
+<li><strong>Entlastung für Pflegende:</strong> Eigener Status „Brauche Pause“, faire Verteilung der Aufgaben (wer hat diese Woche wie viel gemacht).</li>
+<li><strong>Arzttermin-Vorbereitung:</strong> Fragen sammeln, nach dem Termin Notizen teilen.</li>
+<li><strong>Weitere Einstellungen:</strong> Schriftart wählbar (inkl. OpenDyslexic), Zeilenabstand, Vorlesen (Screenreader-optimiert), Linkshänder-Layout, Haptik an/aus, Bildschirm-Dimmen in Ruhezeiten.</li>
+</ul>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:0.8rem">
+<h2 style="margin:0;font-size:1.4rem">5. Barrierefreiheit: Zielwerte</h2>
+<ul style="margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.45rem">
+<li>WCAG 2.2 AA, wo möglich AAA-Kontrast (7:1). Farbe nie allein: Jeder Status hat Symbol + Text, im S/W-Modus voll nutzbar.</li>
+<li>Tippflächen mindestens 48 px, Notruf deutlich größer. Textgröße bis 200 % ohne Abschneiden. Layout passt sich an die Schriftgröße an.</li>
+<li>Komplett per Tastatur und Screenreader bedienbar (VoiceOver, TalkBack, NVDA). Keine Zeitlimits außer bewusst beim Notruf-Halten.</li>
+</ul>
+</section>
+</main>
+</x-dc>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# cargo audit: bewusst ignorierte Meldungen (regelmäßig prüfen)
+[advisories]
+ignore = [
+    # rsa (Marvin-Angriff) und libsqlite3-sys stehen nur in Cargo.lock, weil sqlx 0.8 seine
+    # MySQL- und SQLite-Treiber als optionale Abhängigkeiten aufführt. Gebaut werden sie nie:
+    # `cargo tree -i rsa --target all -e all` und `cargo tree -i libsqlite3-sys ...` sind leer.
+    # Erledigt sich mit dem Wechsel auf sqlx 0.9.
+    "RUSTSEC-2023-0071",
+    "RUSTSEC-2026-0459",
+]

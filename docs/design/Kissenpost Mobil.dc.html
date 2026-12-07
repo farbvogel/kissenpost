@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="./fonts/fonts.css">
+<style>
+html,body{margin:0;background:#2a2826}
+a{color:#ebe6dd}a:hover{color:#9db8ff}
+</style>
+</helmet>
+<section data-screen-label="Mobil" style="padding:48px;display:flex;flex-direction:column;gap:28px;font-family:'Atkinson Hyperlegible Next',system-ui,sans-serif;color:#ebe6dd;background:#2a2826;min-width:1360px;box-sizing:border-box">
+<div style="display:flex;flex-direction:column;gap:8px;max-width:900px">
+<h1 style="margin:0;font-size:36px;font-weight:800">Kissenpost auf dem Handy</h1>
+<p style="margin:0;font-size:18px;line-height:1.5;color:#b5afa5;text-wrap:pretty">Die echte App in Handy-Breite, voll bedienbar. Jedes Gerät hat eigene Daten und Einstellungen, nur in diesem Fenster. Oben im Gerät wechselst du die Person. Anke und Ilse starten gesperrt, weil für Pflegende die App-Sperre „Beim Öffnen“ voreingestellt ist: Face ID tippen oder vier beliebige Ziffern eingeben.</p>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start">
+<sc-for list="{{ phones }}" as="p" hint-placeholder-count="3">
+<div style="display:flex;flex-direction:column;gap:12px;align-items:center">
+<div style="display:flex;flex-direction:column;align-items:center;gap:2px"><strong style="font-size:18px">{{ p.title }}</strong><span style="font-size:14px;color:#b5afa5">{{ p.sub }}</span></div>
+<div style="width:{{ p.outerW }};height:{{ p.outerH }};padding:12px;border-radius:52px;background:#0b0a0a;box-shadow:0 0 0 2px #3b3833, 0 24px 60px rgba(0,0,0,.45);box-sizing:border-box;display:flex;flex-direction:column">
+<div aria-hidden="true" style="flex:none;height:44px;border-radius:40px 40px 0 0;background:#121110;display:flex;align-items:center;justify-content:space-between;padding:0 28px;color:#ebe6dd;font-size:14px;font-weight:700"><span>9:41</span><span style="width:110px;height:30px;border-radius:999px;background:#0b0a0a"></span><span style="display:flex;align-items:center;gap:2px"><span style="width:22px;height:11px;border:1.5px solid #ebe6dd;border-radius:3px;padding:1px;box-sizing:border-box;display:flex"><span style="flex:1;background:#ebe6dd;border-radius:1px"></span></span><span style="width:2px;height:5px;background:#ebe6dd;border-radius:0 1px 1px 0"></span></span></div>
+<iframe src="{{ p.src }}" title="{{ p.title }}" style="flex:1;width:100%;min-height:0;border:0;background:#121110;display:block"></iframe>
+<div aria-hidden="true" style="flex:none;height:34px;border-radius:0 0 40px 40px;background:#1b1a18;display:flex;align-items:center;justify-content:center"><span style="width:134px;height:5px;border-radius:999px;background:#ebe6dd"></span></div>
+</div>
+<a href="{{ p.src }}" target="_blank" rel="noopener" style="font-size:14px;font-weight:700">In eigenem Fenster öffnen</a>
+</div>
+</sc-for>
+</div>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const w = 390, h = 844;
+    const mk = (title, sub, as) => ({ title, sub, src: 'Kissenpost.dc.html?mobil=' + as, outerW: (w + 24) + 'px', outerH: (h + 24) + 'px' });
+    return { phones: [mk('Mira', 'wird gepflegt', 'patient'), mk('Anke', 'pflegt', 'carer'), mk('Ilse', 'temporärer Zugang', 'temp')] };
+  }
+}
+</script>
+</body>
+</html>
