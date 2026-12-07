@@ -8,6 +8,7 @@ import '../../design/theme.dart';
 import '../../design/widgets.dart';
 import '../circle/circle_page.dart' show confirm;
 import '../onboarding/welcome_page.dart';
+import 'backup_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -104,6 +105,25 @@ class _SettingsPageState extends State<SettingsPage> {
                 : 'Ausgeschaltet oder noch nicht eingerichtet. Ohne Mitteilungen siehst du Notrufe nur, wenn die App offen ist. '
                     'Bitte erlaube Mitteilungen für Kissenpost in den Einstellungen des Handys.',
             style: TextStyle(fontSize: 16, color: c.ink2, height: 1.3),
+          ),
+        ),
+        const SizedBox(height: 16),
+        KpCard(
+          title: 'Sicherung',
+          icon: Icons.save_alt_outlined,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Verschlüsselte Datei mit allem auf diesem Gerät. Damit ziehst du auf ein neues Handy um.',
+                style: TextStyle(fontSize: 16, color: c.ink2, height: 1.3),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupPage())),
+                child: const Text('Sicherung erstellen'),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 16),

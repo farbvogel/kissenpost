@@ -152,6 +152,13 @@ class FakeCore implements Core {
       case 'wipe':
         data = null;
         return null;
+      case 'backup_words':
+        return ['apfel', 'birne', 'dach', 'eimer', 'feder', 'gabel', 'hafen', 'insel', 'jacke', 'kanne', 'lampe', 'mauer'];
+      case 'backup_check':
+        if ((cmd['words']! as String).split(' ').length != 12) throw const CoreException('invalid_format');
+        return null;
+      case 'backup':
+        return 'c2ljaGVydW5n';
       default:
         return null;
     }

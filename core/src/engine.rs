@@ -30,6 +30,8 @@ use zeroize::Zeroize;
 
 const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519;
 const FILE_MAGIC: &[u8; 4] = b"KPS1";
+/// Kennung einer Sicherung (.kissenpost)
+const BACKUP_MAGIC: &[u8; 4] = b"KPB1";
 const AUTH_CONTEXT: &[u8] = b"kissenpost-auth-v1";
 /// Alte Epochen nur für Nachzügler aufheben. Wenig = starke Forward Secrecy.
 const MAX_PAST_EPOCHS: usize = 3;
@@ -63,6 +65,10 @@ struct Persist {
     /// App-Sperre (PIN als Argon2id-Hash)
     #[serde(default)]
     lock: Option<Lock>,
+    /// Aus einer Sicherung eingespielt. Dann kann der Stand im Kreis schon weiter sein, als dieses
+    /// Gerät je einholen kann (siehe `ingest`).
+    #[serde(default)]
+    restored: bool,
     /// Schlüsselmaterial von OpenMLS
     mls: Vec<(String, String)>,
 }
@@ -432,6 +438,69 @@ impl Engine {
         std::fs::rename(&tmp, &self.path).map_err(|_| CoreError::Storage)?;
         self.dirty = false;
         Ok(())
+    }
+
+    /// Zwölf neue Wörter für eine Sicherung.
+    pub fn backup_words() -> Vec<String> {
+        let entropy = crate::recovery::new_entropy();
+        crate::recovery::to_words(&entropy, &crate::recovery::Wordlist::german())
+    }
+
+    /// Prüft zwölf Wörter (unbekanntes Wort, Tippfehler in der Prüfsumme).
+    pub fn backup_check(words: &[&str]) -> Result<(), CoreError> {
+        crate::recovery::from_words(words, &crate::recovery::Wordlist::german()).map(|_| ())
+    }
+
+    /// Sicherung dieses Speichers: der ganze Zustand (Identität, Kreis, Einstellungen, alles nur
+    /// auf diesem Gerät Gespeicherte), verschlüsselt mit einem Schlüssel aus den zwölf Wörtern.
+    /// Ohne die Wörter ist die Sicherung nicht lesbar.
+    pub fn backup(&mut self, words: &[&str]) -> Result<Vec<u8>, CoreError> {
+        let entropy = crate::recovery::from_words(words, &crate::recovery::Wordlist::german())?;
+        let key = crate::recovery::backup_key(&entropy);
+        self.dirty = true;
+        self.save()?;
+        let mut plain = serde_json::to_vec(&self.p).map_err(|_| CoreError::Storage)?;
+        let sealed = seal(&key, BACKUP_MAGIC, &plain);
+        plain.zeroize();
+        let mut out = BACKUP_MAGIC.to_vec();
+        out.extend_from_slice(&sealed?);
+        Ok(out)
+    }
+
+    /// Spielt eine Sicherung auf diesem Gerät ein und öffnet sie. Ersetzt den Speicher unter `path`.
+    /// Erst wird alles geprüft, dann geschrieben: Bei falschen Wörtern bleibt der Speicher unberührt.
+    pub fn restore(path: impl Into<PathBuf>, key: [u8; 32], platform: &str, data: &[u8], words: &[&str]) -> Result<Self, CoreError> {
+        let path = path.into();
+        let entropy = crate::recovery::from_words(words, &crate::recovery::Wordlist::german())?;
+        let backup_key = crate::recovery::backup_key(&entropy);
+        if data.len() < 4 || &data[..4] != BACKUP_MAGIC {
+            return Err(CoreError::InvalidFormat);
+        }
+        let mut plain = unseal(&backup_key, BACKUP_MAGIC, &data[4..])?;
+        let parsed = serde_json::from_slice::<Persist>(&plain);
+        plain.zeroize();
+        let mut p = parsed.map_err(|_| CoreError::InvalidFormat)?;
+        if p.v != 1 || p.device_id.len() != 36 || p.seed.len() != 32 {
+            return Err(CoreError::InvalidFormat);
+        }
+        p.platform = platform.to_string();
+        // Das Push-Token gehört zum alten Gerät, offene Einladungen und Beitritte ebenso
+        p.push_token = None;
+        p.push_dirty = true;
+        p.restored = true;
+        let mut plain = serde_json::to_vec(&p).map_err(|_| CoreError::Storage)?;
+        let sealed = seal(&key, FILE_MAGIC, &plain);
+        plain.zeroize();
+        let mut file = FILE_MAGIC.to_vec();
+        file.extend_from_slice(&sealed?);
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, &file).map_err(|_| CoreError::Storage)?;
+        std::fs::rename(&tmp, &path).map_err(|_| CoreError::Storage)?;
+        Self::open(path, key, platform)
+    }
+
+    pub fn has_circle(&self) -> bool {
+        self.p.circle.is_some() || self.p.join.is_some()
     }
 
     /// Löscht alles auf diesem Gerät (Schlüssel, Kreis, Einstellungen).
@@ -1710,6 +1779,8 @@ impl Engine {
         let me = self.p.device_id.clone();
         let now = self.now();
         let mut removed_self = false;
+        let mut stale = false;
+        let restored = self.p.restored;
         let mut left: Vec<String> = Vec::new();
         for m in list {
             let Some(seq) = m["seq"].as_i64() else { continue };
@@ -1737,9 +1808,15 @@ impl Engine {
                 c.errors += 1;
                 continue;
             };
+            let ahead = protocol.epoch().as_u64() > group.epoch().as_u64();
             let processed = match group.process_message(&self.provider, protocol) {
                 Ok(p) => p,
                 Err(_) => {
+                    // Nach dem Einspielen einer Sicherung: Der Kreis hat inzwischen neue Schlüssel, zu
+                    // denen diesem Stand der Übergang fehlt. Das holt das Gerät nie mehr ein.
+                    if restored && ahead {
+                        stale = true;
+                    }
                     // Eigene Nachricht (schon angewendet), alte Epoche oder beschädigt: überspringen.
                     // Die Reihenfolge bleibt erhalten, weil nur der Relay sie vergibt.
                     c.errors += 1;
@@ -1786,6 +1863,9 @@ impl Engine {
                 }
                 _ => {}
             }
+        }
+        if stale {
+            removed_self = true;
         }
         if removed_self {
             self.mark_removed();

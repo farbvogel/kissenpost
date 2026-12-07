@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:kissenpost_core/kissenpost_core.dart';
 
 import 'app/app_state.dart';
+import 'app/backup.dart';
 import 'app/sync.dart';
 import 'app/vault.dart';
 import 'design/theme.dart';
@@ -25,7 +27,7 @@ void main() {
 /// Öffnet den verschlüsselten Speicher. Der Schlüssel dazu liegt im Schlüsselspeicher des Geräts.
 typedef VaultOpener = Core? Function({required bool create});
 
-Future<(Core, VaultOpener)> openCore() async {
+Future<(Core, VaultOpener, Restorer)> openCore() async {
   final dir = await KpPlatform.dataDir();
   final core = NativeCore.open();
   final file = File('$dir/kissenpost.kps');
@@ -63,7 +65,21 @@ Future<(Core, VaultOpener)> openCore() async {
     return vault;
   }
 
-  return (core, openVault);
+  // Sicherung einspielen: erst der Pflegekreis (prüft die Wörter), dann der Bereich der Vertrauten.
+  void restore(Uint8List data, String words) {
+    final backup = readBackup(data);
+    core.call({'cmd': 'restore', 'path': file.path, 'key': key, 'platform': platform, 'data': backup.main, 'words': words});
+    final second = backup.vault;
+    if (second != null) {
+      try {
+        vault.call({'cmd': 'restore', 'path': vaultFile.path, 'key': key, 'platform': platform, 'data': second, 'words': words});
+      } on CoreException {
+        // Der Bereich lässt sich neu anlegen oder neu betreten. Der Pflegekreis ist eingespielt.
+      }
+    }
+  }
+
+  return (core, openVault, restore);
 }
 
 class Boot extends StatefulWidget {
@@ -86,11 +102,11 @@ class _BootState extends State<Boot> {
 
   Future<void> _open() async {
     try {
-      final (core, vault) = await openCore();
+      final (core, vault, restore) = await openCore();
       if (!mounted) return;
       setState(() {
         _vault = vault;
-        _state = AppState(core);
+        _state = AppState(core)..restore = restore;
         _error = null;
       });
     } on CoreException catch (e) {

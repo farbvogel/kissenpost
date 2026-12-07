@@ -33,7 +33,7 @@ import io.flutter.plugin.common.MethodChannel;
  * Android Keystore verpackt (AES-256-GCM). Der Keystore-Schlüssel verlässt das Gerät nie
  * und lässt sich nicht auslesen. Die App ist von Backups ausgeschlossen (allowBackup=false).
  */
-public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
+public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware, io.flutter.plugin.common.PluginRegistry.ActivityResultListener {
     private static final String ALIAS = "kissenpost_storage_v1";
     private static final String PREFS = "kissenpost_keys";
     private static final String ENTRY = "storage_key";
@@ -45,7 +45,107 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
     @Override
     public void onAttachedToActivity(ActivityPluginBinding binding) {
         activity = binding.getActivity();
+        binding.addActivityResultListener(this);
         protectScreen();
+    }
+
+    private static final int REQUEST_SAVE = 4712;
+    private static final int REQUEST_PICK = 4713;
+    /** Größte Datei, die eingelesen wird (Sicherungen sind viel kleiner). */
+    private static final int MAX_PICK_BYTES = 64 * 1024 * 1024;
+    private MethodChannel.Result pendingFile;
+    private byte[] pendingData;
+
+    private void saveFile(String name, byte[] data, MethodChannel.Result result) {
+        if (activity == null || pendingFile != null) {
+            result.success(false);
+            return;
+        }
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(android.content.Intent.EXTRA_TITLE, name);
+        pendingFile = result;
+        pendingData = data;
+        try {
+            activity.startActivityForResult(intent, REQUEST_SAVE);
+        } catch (RuntimeException e) {
+            pendingFile = null;
+            pendingData = null;
+            result.success(false);
+        }
+    }
+
+    private void pickFile(MethodChannel.Result result) {
+        if (activity == null || pendingFile != null) {
+            result.success(null);
+            return;
+        }
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        pendingFile = result;
+        try {
+            activity.startActivityForResult(intent, REQUEST_PICK);
+        } catch (RuntimeException e) {
+            pendingFile = null;
+            result.success(null);
+        }
+    }
+
+    @Override
+    public boolean onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        if (requestCode != REQUEST_SAVE && requestCode != REQUEST_PICK) {
+            return false;
+        }
+        MethodChannel.Result result = pendingFile;
+        byte[] bytes = pendingData;
+        pendingFile = null;
+        pendingData = null;
+        if (result == null) {
+            return true;
+        }
+        android.net.Uri uri = resultCode == Activity.RESULT_OK && data != null ? data.getData() : null;
+        if (requestCode == REQUEST_SAVE) {
+            boolean ok = false;
+            if (uri != null && bytes != null) {
+                try (java.io.OutputStream out = context.getContentResolver().openOutputStream(uri)) {
+                    if (out != null) {
+                        out.write(bytes);
+                        ok = true;
+                    }
+                } catch (java.io.IOException | RuntimeException e) {
+                    ok = false;
+                }
+            }
+            result.success(ok);
+        } else {
+            byte[] read = null;
+            if (uri != null) {
+                try (java.io.InputStream in = context.getContentResolver().openInputStream(uri)) {
+                    if (in != null) {
+                        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+                        byte[] chunk = new byte[65536];
+                        int n;
+                        boolean tooLarge = false;
+                        while ((n = in.read(chunk)) > 0) {
+                            buffer.write(chunk, 0, n);
+                            if (buffer.size() > MAX_PICK_BYTES) {
+                                tooLarge = true;
+                                break;
+                            }
+                        }
+                        if (!tooLarge) {
+                            read = buffer.toByteArray();
+                        }
+                    }
+                } catch (java.io.IOException | RuntimeException e) {
+                    read = null;
+                }
+            }
+            result.success(read);
+        }
+        return true;
     }
 
     /** Keine Bildschirmfotos, keine Aufzeichnung, kein Inhalt in der Übersicht der letzten Apps. */
@@ -65,6 +165,7 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
     @Override
     public void onReattachedToActivityForConfigChanges(ActivityPluginBinding binding) {
         activity = binding.getActivity();
+        binding.addActivityResultListener(this);
         protectScreen();
     }
 
@@ -117,6 +218,12 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
                     break;
                 case "pushRegister":
                     pushRegister(result);
+                    break;
+                case "saveFile":
+                    saveFile(call.<String>argument("name"), call.<byte[]>argument("data"), result);
+                    break;
+                case "pickFile":
+                    pickFile(result);
                     break;
                 case "biometricAvailable":
                     result.success(biometricAvailable());

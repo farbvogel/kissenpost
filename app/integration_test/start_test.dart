@@ -81,7 +81,7 @@ void main() {
     expect(stored.contains('Wasser bitte'), isFalse);
 
     // Neu öffnen mit dem Schlüssel aus dem Schlüsselspeicher: alles ist noch da
-    final (again, _) = await app.openCore();
+    final (again, _, _) = await app.openCore();
     final view = again.call({'cmd': 'view'})! as Map<String, dynamic>;
     final data = (view['circle'] as Map<String, dynamic>)['data'] as Map<String, dynamic>;
     expect((data['requests'] as Map<String, dynamic>).values.single['text'], 'Wasser bitte');

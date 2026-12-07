@@ -2,13 +2,14 @@ import Flutter
 import LocalAuthentication
 import Security
 import UIKit
+import UniformTypeIdentifiers
 import UserNotifications
 
 /// Speicherort und Schlüsselbund für Kissenpost.
 ///
 /// Der Schlüssel für den verschlüsselten App-Speicher liegt im iOS-Schlüsselbund, nur auf diesem
 /// Gerät (kein iCloud-Schlüsselbund, nicht in Backups) und erst nach dem ersten Entsperren lesbar.
-public class KissenpostCorePlugin: NSObject, FlutterPlugin {
+public class KissenpostCorePlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate {
     private static let service = "de.kissenpost.core"
     private static let account = "storage-key-v1"
 
@@ -22,6 +23,98 @@ public class KissenpostCorePlugin: NSObject, FlutterPlugin {
 
     /// Wartet auf das Token von Apple
     private var pendingPush: FlutterResult?
+
+    /// Wartet auf die Auswahl im Dateidialog
+    private var pendingFile: FlutterResult?
+    private var pendingIsSave = false
+    private var exportURL: URL?
+
+    private func topController() -> UIViewController? {
+        var top = (UIApplication.shared.windows.first(where: { $0.isKeyWindow }) ?? UIApplication.shared.windows.first)?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        return top
+    }
+
+    private func saveFile(name: String, data: Data, result: @escaping FlutterResult) {
+        guard pendingFile == nil, let top = topController() else {
+            result(false)
+            return
+        }
+        // Der Dialog braucht eine Datei. Sie ist schon verschlüsselt und wird danach gelöscht.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = dir.appendingPathComponent(name)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+        } catch {
+            result(false)
+            return
+        }
+        let picker: UIDocumentPickerViewController
+        if #available(iOS 14.0, *) {
+            picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        } else {
+            picker = UIDocumentPickerViewController(url: url, in: .exportToService)
+        }
+        picker.delegate = self
+        pendingFile = result
+        pendingIsSave = true
+        exportURL = dir
+        top.present(picker, animated: true)
+    }
+
+    private func pickFile(result: @escaping FlutterResult) {
+        guard pendingFile == nil, let top = topController() else {
+            result(nil)
+            return
+        }
+        let picker: UIDocumentPickerViewController
+        if #available(iOS 14.0, *) {
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
+        } else {
+            picker = UIDocumentPickerViewController(documentTypes: ["public.data"], in: .import)
+        }
+        picker.delegate = self
+        pendingFile = result
+        pendingIsSave = false
+        top.present(picker, animated: true)
+    }
+
+    private func finishFile(_ urls: [URL]?) {
+        let result = pendingFile
+        pendingFile = nil
+        if let dir = exportURL {
+            try? FileManager.default.removeItem(at: dir)
+            exportURL = nil
+        }
+        if pendingIsSave {
+            result?(urls != nil)
+            return
+        }
+        guard let url = urls?.first else {
+            result?(nil)
+            return
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 64 * 1024 * 1024 {
+            result?(nil)
+            return
+        }
+        if let data = try? Data(contentsOf: url) {
+            result?(FlutterStandardTypedData(bytes: data))
+        } else {
+            result?(nil)
+        }
+    }
+
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finishFile(urls)
+    }
+
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finishFile(nil)
+    }
 
     /// Verdeckt den Inhalt, solange die App nicht im Vordergrund ist (Übersicht der offenen Apps).
     private var cover: UIView?
@@ -104,6 +197,15 @@ public class KissenpostCorePlugin: NSObject, FlutterPlugin {
                     UIApplication.shared.registerForRemoteNotifications()
                 }
             }
+        case "saveFile":
+            let args = call.arguments as? [String: Any]
+            guard let name = args?["name"] as? String, let data = args?["data"] as? FlutterStandardTypedData else {
+                result(false)
+                return
+            }
+            saveFile(name: name, data: data.data, result: result)
+        case "pickFile":
+            pickFile(result: result)
         case "biometricAvailable":
             result(LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil))
         case "authenticate":

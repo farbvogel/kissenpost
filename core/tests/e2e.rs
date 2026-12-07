@@ -604,3 +604,66 @@ fn bereich_fuer_vertraute() {
     assert!(bv.data("meds", "m2").is_null());
     assert_eq!(bv.e.view()["circle"]["removed"], true);
 }
+
+/// Sicherung mit zwölf Wörtern: neues Handy, gleiche Identität, alles wieder da.
+#[test]
+fn sicherung_einspielen() {
+    let Ok(base) = std::env::var("RELAY_URL") else {
+        eprintln!("RELAY_URL nicht gesetzt: Test übersprungen");
+        return;
+    };
+    let mut a = Dev::new(&base, "ios");
+    a.e.create_circle("Kreis", "Mara").unwrap();
+    a.pump();
+    let mut b = Dev::new(&base, "android");
+    join(&mut a, &mut b, "Anna", true);
+    b.e.set_local("diary", json!({ "2026-12-01": { "note": "nur auf dem Gerät" } }));
+
+    let words = Engine::backup_words();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let backup_b = b.e.backup(&words).unwrap();
+    let backup_a = a.e.backup(&words).unwrap();
+    assert!(!backup_b.windows(4).any(|w| w == b"Anna"), "Sicherung ist verschlüsselt");
+
+    // Nach der Sicherung geht es im Kreis weiter
+    a.e.submit(vec![Op::put("chat", "c1", json!({ "text": "nach der Sicherung" }), 0)], false, false).unwrap();
+    a.pump();
+
+    // Falsche Wörter: nichts wird geschrieben
+    let other = Engine::backup_words();
+    let other: Vec<&str> = other.iter().map(String::as_str).collect();
+    let path = std::env::temp_dir().join(format!("kp-test-{}.kps", new_uuid()));
+    assert!(matches!(Engine::restore(&path, new_storage_key(), "ios", &backup_b, &other), Err(CoreError::Decrypt)));
+    assert!(matches!(Engine::restore(&path, new_storage_key(), "ios", &backup_b[..40], &words), Err(CoreError::Decrypt)));
+    assert!(!path.exists());
+
+    // Annas neues Handy
+    let key = new_storage_key();
+    let e = Engine::restore(&path, key, "ios", &backup_b, &words).unwrap();
+    let mut b2 = Dev { e, path: path.clone(), key, base: base.clone(), log: Vec::new() };
+    assert_eq!(b2.e.device_id(), b.e.device_id());
+    assert_eq!(b2.e.view()["local"]["diary"]["2026-12-01"]["note"], "nur auf dem Gerät");
+    b2.sync();
+    assert_eq!(b2.data("chat", "c1")["text"], "nach der Sicherung");
+    assert_eq!(b2.e.view()["circle"]["removed"], false);
+    b2.e.submit(vec![Op::put("chat", "c2", json!({ "text": "vom neuen Handy" }), 0)], false, false).unwrap();
+    b2.pump();
+    a.sync();
+    assert_eq!(a.data("chat", "c2")["text"], "vom neuen Handy");
+
+    // Zu alte Sicherung: Mara hat danach selbst die Schlüssel erneuert. Das neue Gerät merkt,
+    // dass es nicht mehr mitkommt, statt still nichts mehr zu empfangen. Eigenes bleibt erhalten.
+    let b_id = b.e.device_id().to_string();
+    a.e.set_local("name", json!("Mara"));
+    a.e.remove_member(&b_id).unwrap();
+    a.pump();
+    a.e.submit(vec![Op::put("chat", "c3", json!({ "text": "neue Epoche" }), 0)], false, false).unwrap();
+    a.pump();
+    let path_a = std::env::temp_dir().join(format!("kp-test-{}.kps", new_uuid()));
+    let key_a = new_storage_key();
+    let e = Engine::restore(&path_a, key_a, "ios", &backup_a, &words).unwrap();
+    let mut a2 = Dev { e, path: path_a, key: key_a, base: base.clone(), log: Vec::new() };
+    a2.sync();
+    assert_eq!(a2.e.view()["circle"]["removed"], true, "veraltete Sicherung wird erkannt");
+    assert!(a2.data("chat", "c3").is_null());
+}

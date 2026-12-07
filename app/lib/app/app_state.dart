@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:kissenpost_core/kissenpost_core.dart';
@@ -15,6 +16,9 @@ class AppState extends ChangeNotifier {
   }
 
   final Core core;
+
+  /// Spielt eine Sicherungsdatei ein (Datei, zwölf Wörter). Ohne Zugriff auf den Speicher `null` (Tests).
+  void Function(Uint8List file, String words)? restore;
 
   /// Wird nach jeder eigenen Änderung aufgerufen (stößt den Abgleich an).
   VoidCallback? onLocalChange;

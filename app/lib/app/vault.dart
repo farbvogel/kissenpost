@@ -133,10 +133,24 @@ class VaultService {
     final m = main;
     final v = _attach(create: true);
     if (v == null) return;
-    if (v.removed) v.run({'cmd': 'forget_circle'});
+    // Inhalte eines alten Stands (z. B. aus einer Sicherung) ziehen in den neuen Bereich mit um
+    final kept = <Map<String, Object?>>[];
+    if (v.inCircle && (v.removed || !v.isAdmin)) {
+      for (final c in [...AppState.vaultCollections, 'diary']) {
+        for (final e in v.items(c)) {
+          kept.add({'k': 'put', 'c': c, 'i': e.key, 'v': _values(e.value)});
+        }
+      }
+      v.run({'cmd': 'forget_circle'});
+    }
     if (!v.inCircle) {
       if (v.join != null) v.run({'cmd': 'join_cancel'});
       v.run({'cmd': 'create_circle', 'circle': 'Vertraute', 'name': m.myName.isEmpty ? 'Ich' : m.myName});
+      v.setLocal('inv', null);
+      v.setLocal('inv_last', null);
+      for (var i = 0; i < kept.length; i += 40) {
+        v.submit(kept.sublist(i, i + 40 > kept.length ? kept.length : i + 40));
+      }
     }
     // Was bisher alle im Kreis sahen, zieht in den Bereich um
     final moved = <Map<String, Object?>>[];
@@ -172,11 +186,14 @@ class VaultService {
     _mirrorDiary(m, v);
     final trusted = m.trustedDevices.toSet();
     final invites = Map<String, dynamic>.of((v.local['inv'] as Map<String, dynamic>?) ?? const {});
+    // Zuletzt ausgestellter Link je Gerät: Nur darauf bezogene Fehlermeldungen zählen
+    final last = Map<String, dynamic>.of((v.local['inv_last'] as Map<String, dynamic>?) ?? const {});
     final before = invites.length;
     var changed = false;
     final wanted = <String>{};
 
-    void drop(String device) {
+    void drop(String device, {bool keepLast = false}) {
+      if (!keepLast && last.remove(device) != null) changed = true;
       final id = invites.remove(device);
       if (id != null) {
         changed = true;
@@ -211,16 +228,29 @@ class VaultService {
         continue;
       }
       wanted.add(device);
+      // Das Gerät meldet, dass der Beitritt mit dem letzten Link nicht geklappt hat
+      final failed = member['vault_fail'] != null && member['vault_fail'] == last[d];
       if (v.devices.contains(device)) {
-        drop(d);
+        if (failed) {
+          // In der Gruppe eingetragen, aber nie angekommen: entfernen, der nächste Durchgang lädt neu ein
+          try {
+            v.run({'cmd': 'remove_member', 'device_id': device});
+          } on CoreException {
+            // läuft schon
+          }
+          drop(d);
+        } else {
+          drop(d, keepLast: true);
+        }
         continue;
       }
       final link = m.item('vaultinv', d)?['link'];
       final invite = v.invites.where((i) => i['id'] == invites[d]).firstOrNull;
-      if (invite == null || link == null || invite['state'] == 'failed' || member['vault_fail'] == link) {
+      if (invite == null || link == null || invite['state'] == 'failed' || failed) {
         drop(d);
         final created = v.run({'cmd': 'invite_new', 'role': 'carer'})! as Map<String, dynamic>;
         invites[d] = created['id'];
+        last[d] = created['link'];
         changed = true;
         m.submit([
           {'k': 'put', 'c': 'vaultinv', 'i': d, 'v': {'link': created['link']}},
@@ -240,7 +270,10 @@ class VaultService {
     for (final d in m.coll('vaultinv').keys.toList()) {
       if (!invites.containsKey(d)) drop(d);
     }
-    if (changed || invites.length != before) v.setLocal('inv', invites);
+    if (changed || invites.length != before) {
+      v.setLocal('inv', invites);
+      v.setLocal('inv_last', last);
+    }
     final gone = trusted.where((d) => !m.devices.contains(d)).toList();
     if (gone.isNotEmpty) v.setLocal('trusted', trusted.where(m.devices.contains).toList());
     // Wer nicht (mehr) vertraut ist, verliert den Zugang. Der Bereich bekommt neue Schlüssel.
@@ -296,26 +329,30 @@ class VaultService {
     }
     if (v.inCircle) return;
     final link = m.item('vaultinv', m.deviceId)?['link'];
+    final tried = v.local['tried'];
+    final fresh = link is String && link != tried;
     final join = v.join;
     if (join != null) {
-      if (join['state'] == 'failed') {
-        v.run({'cmd': 'join_cancel'});
-        // Um eine neue Einladung bitten
-        final tried = v.local['tried'];
-        if (tried != null && me['vault_fail'] != tried) {
-          m.submit([
-            {'k': 'patch', 'c': 'members', 'i': m.deviceId, 'v': {'vault_fail': tried}},
-          ]);
-        }
-      } else if (link != v.local['tried']) {
-        v.run({'cmd': 'join_cancel'});
-      } else {
+      // Weiter warten, auch wenn die Einladung inzwischen verbraucht und gelöscht ist.
+      // Abbrechen nur, wenn der Beitritt gescheitert ist oder eine neue Einladung da ist.
+      if (join['state'] != 'failed' && !fresh) return;
+      v.run({'cmd': 'join_cancel'});
+    }
+    if (fresh) {
+      v.setLocal('tried', link);
+      try {
+        v.run({'cmd': 'join_begin', 'code': link, 'name': m.myName.isEmpty ? 'Mitglied' : m.myName});
         return;
+      } on CoreException {
+        // Unbrauchbare Einladung: unten um eine neue bitten
       }
     }
-    if (link is String && link != v.local['tried']) {
-      v.setLocal('tried', link);
-      v.run({'cmd': 'join_begin', 'code': link, 'name': m.myName.isEmpty ? 'Mitglied' : m.myName});
+    // Kein Beitritt unterwegs: Der letzte Versuch ist gescheitert oder verloren gegangen
+    final now = v.local['tried'];
+    if (now != null && v.join == null && me['vault_fail'] != now) {
+      m.submit([
+        {'k': 'patch', 'c': 'members', 'i': m.deviceId, 'v': {'vault_fail': now}},
+      ]);
     }
   }
 }

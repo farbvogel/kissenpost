@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
@@ -128,6 +129,24 @@ class KpPlatform {
       return await _channel.invokeMethod<bool>('authenticate') ?? false;
     } on Exception {
       return false;
+    }
+  }
+
+  /// Lässt die Person einen Ort wählen und speichert dort eine Datei. `false`: abgebrochen.
+  static Future<bool> saveFile(String name, Uint8List data) async {
+    try {
+      return await _channel.invokeMethod<bool>('saveFile', {'name': name, 'data': data}) ?? false;
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// Lässt die Person eine Datei wählen und liefert ihren Inhalt. `null`: abgebrochen oder zu groß.
+  static Future<Uint8List?> pickFile() async {
+    try {
+      return await _channel.invokeMethod<Uint8List>('pickFile');
+    } on Exception {
+      return null;
     }
   }
 

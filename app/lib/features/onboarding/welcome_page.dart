@@ -7,6 +7,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
 import '../../main.dart' show kDefaultRelay;
+import '../settings/backup_page.dart';
 
 const themeNames = {
   KpTheme.nacht: 'Nacht',
@@ -120,6 +121,13 @@ class _WelcomePageState extends State<WelcomePage> {
                   },
                   child: const Text('Ich pflege oder helfe'),
                 ),
+                if (s.restore != null) ...[
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => RestorePage(restore: s.restore!))),
+                    child: const Text('Ich habe eine Sicherung'),
+                  ),
+                ],
               ],
               if (_step == 1) ...[
                 const Text('Darstellung', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),

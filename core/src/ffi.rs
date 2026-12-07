@@ -68,6 +68,33 @@ fn dispatch(req: &Value) -> Result<Value, CoreError> {
             engines.insert(slot.to_string(), engine);
             return Ok(view);
         }
+        "backup_words" => return Ok(json!(Engine::backup_words())),
+        "backup_check" => {
+            let words: Vec<&str> = text(req, "words")?.split_whitespace().collect();
+            Engine::backup_check(&words)?;
+            return Ok(Value::Null);
+        }
+        "restore" => {
+            // Nur auf einem Gerät ohne Kreis: Eine Sicherung überschreibt nie einen laufenden Kreis
+            if engines.get(slot).is_some_and(|e| e.has_circle()) {
+                return Err(CoreError::State);
+            }
+            let key: [u8; 32] = B64.decode(text(req, "key")?).map_err(|_| CoreError::InvalidFormat)?.try_into().map_err(|_| CoreError::InvalidFormat)?;
+            let platform = match req["platform"].as_str() {
+                Some("ios") => "ios",
+                _ => "android",
+            };
+            let path = text(req, "path")?;
+            if engines.iter().any(|(s, e)| s != slot && e.path() == std::path::Path::new(path)) {
+                return Err(CoreError::State);
+            }
+            let data = B64.decode(text(req, "data")?).map_err(|_| CoreError::InvalidFormat)?;
+            let words: Vec<&str> = text(req, "words")?.split_whitespace().collect();
+            let engine = Engine::restore(path, key, platform, &data, &words)?;
+            let view = engine.view();
+            engines.insert(slot.to_string(), engine);
+            return Ok(view);
+        }
         "close" => {
             engines.remove(slot);
             return Ok(Value::Null);
@@ -147,6 +174,10 @@ fn dispatch(req: &Value) -> Result<Value, CoreError> {
         "join_cancel" => {
             e.join_cancel();
             Value::Null
+        }
+        "backup" => {
+            let words: Vec<&str> = text(req, "words")?.split_whitespace().collect();
+            json!(B64.encode(e.backup(&words)?))
         }
         "leave" => {
             e.leave()?;
@@ -276,6 +307,16 @@ mod tests {
         assert_eq!(v2["ok"]["identity_key"].as_str().unwrap().len(), 44);
         assert!(v2["ok"]["circle"].is_null());
         assert_eq!(call(json!({ "cmd": "open", "slot": "../x", "path": path2, "key": key, "platform": "android" }))["error"], "invalid_format");
+        // Sicherung: zwölf Wörter, einspielen nur auf einem Platz ohne Kreis
+        let words = call(json!({ "cmd": "backup_words" }))["ok"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect::<Vec<_>>().join(" ");
+        assert_eq!(words.split(' ').count(), 12);
+        assert!(call(json!({ "cmd": "backup_check", "words": words }))["error"].is_null());
+        assert_eq!(call(json!({ "cmd": "backup_check", "words": "eins zwei drei" }))["error"], "invalid_format");
+        let data = call(json!({ "cmd": "backup", "words": words }))["ok"].as_str().unwrap().to_string();
+        assert_eq!(call(json!({ "cmd": "restore", "path": path, "key": key, "data": data, "words": words }))["error"], "state", "nie über einen laufenden Kreis");
+        let r = call(json!({ "cmd": "restore", "slot": "vault", "path": path2, "key": key, "platform": "android", "data": data, "words": words }));
+        assert_eq!(r["ok"]["device_id"], v["ok"]["device_id"], "dieselbe Identität wie in der Sicherung");
+        assert_eq!(r["ok"]["circle"]["data"]["status"]["current"]["level"], "ok");
         assert!(call(json!({ "cmd": "wipe", "slot": "vault" }))["error"].is_null());
         assert!(call(json!({ "cmd": "wipe" }))["error"].is_null());
         assert!(!std::path::Path::new(path).exists());
