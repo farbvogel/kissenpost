@@ -36,6 +36,8 @@ services:
       DATABASE_URL: postgres://kissenpost:${POSTGRES_PASSWORD}@db:5432/kissenpost
       BIND: 0.0.0.0:8080
       RUST_LOG: info
+      # Eigene Adresse, für die Seite "iPhone anmelden" (Geräte-ID ohne Mac)
+      PUBLIC_HOST: ${DOMAIN}
       BLOB_DIR: /data/blobs
       MESSAGE_RETENTION_DAYS: ${MESSAGE_RETENTION_DAYS:-90}
       BLOB_RETENTION_DAYS: ${BLOB_RETENTION_DAYS:-30}

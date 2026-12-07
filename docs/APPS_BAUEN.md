@@ -203,7 +203,8 @@ Voraussetzung: Apple Developer Program (**B1**).
    | `ASC_ISSUER_ID` | Issuer-ID (lange Zeichenkette mit Bindestrichen) |
    | `ASC_KEY_P8_BASE64` | der kopierte Text |
 6. **iPhones eintragen (für die Installation ohne Store):** Jedes iPhone, das die App bekommen soll, einmal anmelden.
-   - Geräte-ID (UDID) herausfinden: iPhone per Kabel an einen Mac (Finder, links aufs iPhone, auf die graue Zeile unter dem Namen klicken, bis „UDID“ erscheint, Rechtsklick, kopieren) oder an Windows (Apple-Geräte-App bzw. iTunes, auf die Seriennummer klicken, bis die UDID erscheint).
+   - Geräte-ID (UDID) herausfinden, **ohne Mac und ohne Treffen:** Die Person öffnet auf ihrem iPhone in **Safari** `https://relay.DEINEDOMAIN.de/install/` und tippt auf **iPhone anmelden** (oder direkt `https://relay.DEINEDOMAIN.de/v1/install/device-id`). Laden erlauben, dann **Einstellungen**, oben **Profil geladen**, **Installieren**. Das iPhone warnt „nicht signiert“, das ist hier in Ordnung: Das Profil liest nur die Geräte-ID aus. Danach zeigt Safari die Geräte-ID mit einem Knopf zum Kopieren. Die schickt sie dir. Dein Server speichert die ID nicht.
+   - Alternativ mit Kabel: iPhone an einen Mac (Finder, links aufs iPhone, auf die graue Zeile unter dem Namen klicken, bis „UDID“ erscheint, Rechtsklick, kopieren) oder an Windows (Apple-Geräte-App bzw. iTunes, auf die Seriennummer klicken, bis die UDID erscheint).
    - developer.apple.com, **Certificates, Identifiers & Profiles**, **Devices**, **+**: Plattform iOS, Name z. B. „iPhone Anna“, UDID einfügen.
    - Mindestens ein iPhone muss eingetragen sein, sonst kann Apple die App nicht signieren.
 7. **Run workflow**, Auswahl **iPhone: adhoc** (Vorgabe). Das Ergebnis ist eine Datei, die sich nur auf den eingetragenen iPhones installieren lässt. Apple prüft dabei nichts. Kommt später ein iPhone dazu: eintragen und neu bauen.

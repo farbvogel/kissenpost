@@ -3,6 +3,7 @@
 //! Schnittstelle: docs/API.md (Abschnitt "Umgesetzt im Server").
 
 mod push;
+mod udid;
 
 use axum::{
     body::Bytes,
@@ -171,6 +172,8 @@ async fn main() {
         .route("/v1/invites/:id/reply", put(put_invite_reply))
         .route("/v1/invites/:id", delete(revoke_invite))
         .route("/v1/invites/:id/requests", get(invite_requests))
+        .route("/v1/install/device-id", get(udid::profile).post(udid::receive).layer(DefaultBodyLimit::max(64 * 1024)))
+        .route("/v1/install/device-id/show", get(udid::show))
         .route("/v1/stream", get(stream))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE * 2))
         .with_state(state);

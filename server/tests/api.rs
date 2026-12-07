@@ -43,6 +43,7 @@ async fn start(db: &str) -> Relay {
         .env("BIND", format!("127.0.0.1:{port}"))
         .env("BLOB_DIR", &blobs)
         .env("RUST_LOG", "warn")
+        .env("PUBLIC_HOST", "relay.test.example")
         .env_remove("APNS_KEY_FILE")
         .env_remove("FCM_SERVICE_ACCOUNT_FILE")
         .stdout(Stdio::null())
@@ -458,4 +459,50 @@ async fn redeem_rate_limit_per_ip() {
         last = r.status().as_u16();
     }
     assert_eq!(last, 429);
+}
+
+/// Geräte-ID eines iPhones ohne Mac: Profil holen, Antwort des iPhones, Anzeige.
+#[tokio::test]
+async fn iphone_geraete_id() {
+    let Ok(db) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("TEST_DATABASE_URL nicht gesetzt: Test übersprungen");
+        return;
+    };
+    let relay = start(&db).await;
+    let http = Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let url = format!("{}/install/device-id", relay.base);
+
+    let r = http.get(&url).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "application/x-apple-aspen-config");
+    let profile = r.text().await.unwrap();
+    assert!(profile.contains("<string>Profile Service</string>"));
+    assert!(profile.contains("<string>https://relay.test.example/v1/install/device-id</string>"));
+    assert!(profile.contains("<string>UDID</string>"));
+    assert!(!profile.contains("IMEI") && !profile.contains("SERIAL"), "nur die Geräte-ID wird abgefragt");
+
+    // Das iPhone antwortet mit einer signierten Hülle, in der die Liste lesbar steckt
+    let mut body = vec![0x30u8, 0x82, 0x0b, 0x9f];
+    body.extend_from_slice(b"<plist><dict><key>UDID</key><string>00008110-001A2B3C4D5E801E</string></dict></plist>");
+    body.extend_from_slice(&[0xa0, 0xff, 0x00]);
+    let r = http.post(&url).body(body).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(r.headers()["location"], "https://relay.test.example/v1/install/device-id/show?u=00008110-001A2B3C4D5E801E");
+
+    let r = http.post(&url).body("kein profil").send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let r = http.post(&url).body(vec![b'x'; 70 * 1024]).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    let show = format!("{}/install/device-id/show", relay.base);
+    let r = http.get(format!("{show}?u=00008110-001A2B3C4D5E801E")).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers()["content-security-policy"].to_str().unwrap().contains("default-src 'none'"));
+    assert!(r.text().await.unwrap().contains(">00008110-001A2B3C4D5E801E</div>"));
+    // Nichts Fremdes landet in der Seite
+    let r = http.get(format!("{show}?u=%3Cscript%3Ealert(1)%3C/script%3E")).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    assert!(!r.text().await.unwrap().contains("alert"));
+    let r = http.get(&show).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 }

@@ -74,6 +74,9 @@ Alle Pfade unter `/v1`. Anmeldung: `Authorization: Bearer TOKEN` (15 Min gültig
 | Methode und Pfad | Wer | Zweck |
 |---|---|---|
 | GET /health | alle | 200 wenn Datenbank erreichbar |
+| GET /install/device-id | alle, 30/h je IP | Profil, mit dem ein iPhone seine Geräte-ID meldet (nur wenn `PUBLIC_HOST` gesetzt ist) |
+| POST /install/device-id | iPhone | Antwort des iPhones. Leitet auf die Anzeige weiter, speichert nichts |
+| GET /install/device-id/show?u= | alle | Zeigt die Geräte-ID zum Kopieren |
 | POST /devices | alle, 10/h je IP | Gerät mit Ed25519-Schlüssel und optionalem Push-Token anmelden |
 | PUT /devices/me/push | Gerät | Push-Token setzen oder löschen (`null`) |
 | DELETE /devices/me?dissolve= | Gerät | Gerät abmelden, Mitgliedschaften fallen weg. Letzter Admin eines Kreises mit weiteren Mitgliedern: `409 last_admin`, mit `dissolve=true` wird der Kreis samt Nachrichten und Dateien gelöscht |

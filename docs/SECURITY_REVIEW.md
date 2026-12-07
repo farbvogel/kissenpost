@@ -227,3 +227,12 @@ Medikamente, Einnahmeprotokoll, Fragen an die Ärztin und Fristen liegen jetzt i
 | 87 | Niedrig | Sicherung | Das Push-Token gehört zum alten Gerät | Wird beim Einspielen gelöscht, das neue Gerät meldet sein eigenes |
 | 88 | Niedrig | Bildschirm | Inhalte in Bildschirmfotos, Aufzeichnungen und der App-Übersicht | Android: `FLAG_SECURE`. iPhone: Inhalt wird verdeckt, sobald die App nicht aktiv ist. Bildschirmfotos lassen sich auf dem iPhone nicht verhindern |
 | 89 | Niedrig | Dateidialog | Lesen fremder Dateien | Nur über den Dateidialog des Systems, höchstens 64 MB, Inhalt wird vor dem Einspielen geprüft |
+
+
+## Zwölfte Runde (07.12.2026): öffentliches Repo, Geräte-ID fürs iPhone
+
+| # | Schwere | Bereich | Befund / Entscheidung | Lösung |
+|---|---|---|---|---|
+| 90 | Mittel | Repo | Das Repo ist öffentlich. Die Adresse des eigenen Servers soll es nicht sein | Keine Adresse in Code, Build, Protokollen oder App. Eingabe bei der Einrichtung, Installationsseite bekommt sie erst auf dem Server (`deploy/install_seite.sh`). Verlauf und alte Protokolle geprüft: keine Schlüssel, keine Adresse |
+| 91 | Niedrig | Server | Neue Endpunkte ohne Anmeldung: `/v1/install/device-id` (Profil, Empfang) und `/show` | Nur die Geräte-ID wird abgefragt. Nichts wird gespeichert oder protokolliert. Eingabe höchstens 64 KB, Limit je Anschluss, strenge Formatprüfung vor der Anzeige, Content-Security-Policy. Ohne `PUBLIC_HOST` abgeschaltet. Tests `iphone_geraete_id`, `geraete_id_aus_der_antwort_des_iphones` |
+| 92 | Niedrig | Server | Das Profil ist nicht signiert, das iPhone zeigt eine Warnung | In der Anleitung erklärt. Eine Signatur bräuchte ein eigenes Zertifikat auf dem Server |

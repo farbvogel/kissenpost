@@ -288,6 +288,9 @@ jobs:
           <h1>Kissenpost</h1><p class="v">Testversion $RUN</p>
           <h2>iPhone</h2>
           $IOS_BLOCK
+          <h2>iPhone zum ersten Mal dabei?</h2>
+          <p class="hint">Jedes iPhone muss einmal angemeldet werden, bevor die App darauf läuft. Öffne diese Seite in Safari, tippe auf den Knopf und erlaube das Laden. Geh dann in die Einstellungen, oben auf „Profil geladen“, und tippe auf „Installieren“. Danach zeigt Safari die Geräte-ID deines iPhones. Schick sie der Person, die dir Kissenpost einrichtet.</p>
+          <a class="btn" href="/v1/install/device-id">iPhone anmelden</a>
           <h2>Android</h2>
           <a class="btn" href="kissenpost.apk">Für Android herunterladen</a>
           <p class="hint">Nach dem Herunterladen die Datei antippen. Android fragt einmal, ob dein Browser Apps installieren darf: erlauben, dann installieren.</p>
