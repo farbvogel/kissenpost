@@ -45,6 +45,16 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
     @Override
     public void onAttachedToActivity(ActivityPluginBinding binding) {
         activity = binding.getActivity();
+        protectScreen();
+    }
+
+    /** Keine Bildschirmfotos, keine Aufzeichnung, kein Inhalt in der Übersicht der letzten Apps. */
+    private void protectScreen() {
+        if (activity != null && activity.getWindow() != null) {
+            activity.getWindow().setFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                    android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }
     }
 
     @Override
@@ -55,6 +65,7 @@ public class KissenpostCorePlugin implements FlutterPlugin, MethodChannel.Method
     @Override
     public void onReattachedToActivityForConfigChanges(ActivityPluginBinding binding) {
         activity = binding.getActivity();
+        protectScreen();
     }
 
     @Override

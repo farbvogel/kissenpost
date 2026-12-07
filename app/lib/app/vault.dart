@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:kissenpost_core/kissenpost_core.dart';
 
 import 'app_state.dart';
@@ -16,7 +18,11 @@ import 'app_state.dart';
 class VaultService {
   VaultService(this.main, this.open) {
     main.addListener(step);
-    _attach(create: false);
+    try {
+      _attach(create: false);
+    } on CoreException {
+      // Speicher gerade nicht zu öffnen: der nächste Durchgang versucht es erneut
+    }
     step();
   }
 
@@ -163,6 +169,7 @@ class VaultService {
         {'k': 'patch', 'c': 'members', 'i': m.deviceId, 'v': {'vault_dev': v.deviceId, 'vault_key': v.view['identity_key']}},
       ]);
     }
+    _mirrorDiary(m, v);
     final trusted = m.trustedDevices.toSet();
     final invites = Map<String, dynamic>.of((v.local['inv'] as Map<String, dynamic>?) ?? const {});
     final before = invites.length;
@@ -247,6 +254,29 @@ class VaultService {
       }
     }
   }
+
+  /// Tagebuch: liegt auf dem Gerät. Nur wenn die gepflegte Person es teilt, steht eine Kopie im Bereich.
+  void _mirrorDiary(AppState m, AppState v) {
+    final share = m.local['diary_share'] == true;
+    final local = share ? ((m.local['diary'] as Map<String, dynamic>?) ?? const <String, dynamic>{}) : const <String, dynamic>{};
+    final remote = {for (final e in v.items('diary')) e.key: e.value};
+    final ops = <Map<String, Object?>>[];
+    for (final e in local.entries) {
+      final values = _values(e.value as Map<String, dynamic>);
+      final old = remote[e.key];
+      if (old == null || !_same(_values(old), values)) ops.add({'k': 'put', 'c': 'diary', 'i': e.key, 'v': values});
+    }
+    for (final id in remote.keys) {
+      if (!local.containsKey(id)) ops.add({'k': 'del', 'c': 'diary', 'i': id});
+    }
+    // In Portionen, damit keine Nachricht zu groß wird
+    for (var i = 0; i < ops.length; i += 40) {
+      v.submit(ops.sublist(i, i + 40 > ops.length ? ops.length : i + 40));
+    }
+  }
+
+  static bool _same(Map<String, Object?> a, Map<String, Object?> b) =>
+      a.length == b.length && a.entries.every((e) => b.containsKey(e.key) && jsonEncode(b[e.key]) == jsonEncode(e.value));
 
   void _member(Map<String, dynamic> me) {
     final m = main;

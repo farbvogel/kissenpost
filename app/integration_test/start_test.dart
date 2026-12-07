@@ -27,6 +27,8 @@ void main() {
     final dir = await KpPlatform.dataDir();
     final file = File('$dir/kissenpost.kps');
     if (file.existsSync()) file.deleteSync();
+    final vaultFile = File('$dir/kissenpost_vault.kps');
+    if (vaultFile.existsSync()) vaultFile.deleteSync();
     await KpPlatform.deleteKey();
     expect(await KpPlatform.loadKey(), isNull);
 
@@ -59,6 +61,11 @@ void main() {
     expect(state.circle!['epoch'], 0);
     expect(state.devices, [state.deviceId]);
 
+    // Der Bereich für Vertraute liegt in einer zweiten, ebenfalls verschlüsselten Datei
+    expect(state.vaultReady, isTrue);
+    expect(state.vault!.deviceId, isNot(state.deviceId));
+    expect(String.fromCharCodes(vaultFile.readAsBytesSync().take(4)), 'KPS1');
+
     // Eine Bitte bleibt offline erhalten und wartet auf den Versand
     // Die Karte liegt weiter unten: Die Liste baut sie erst beim Scrollen auf
     await tester.scrollUntilVisible(find.text('Wasser bitte'), 250, scrollable: find.byType(Scrollable).first);
@@ -74,7 +81,7 @@ void main() {
     expect(stored.contains('Wasser bitte'), isFalse);
 
     // Neu öffnen mit dem Schlüssel aus dem Schlüsselspeicher: alles ist noch da
-    final again = await app.openCore();
+    final (again, _) = await app.openCore();
     final view = again.call({'cmd': 'view'})! as Map<String, dynamic>;
     final data = (view['circle'] as Map<String, dynamic>)['data'] as Map<String, dynamic>;
     expect((data['requests'] as Map<String, dynamic>).values.single['text'], 'Wasser bitte');

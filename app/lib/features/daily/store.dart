@@ -119,6 +119,7 @@ class ListSpec {
     this.header,
     this.note,
     this.visible,
+    this.readOnly = false,
   });
 
   final String title;
@@ -148,6 +149,9 @@ class ListSpec {
 
   /// Blendet Einträge aus (z. B. vergangene Tage). Sie bleiben gespeichert.
   final bool Function(Item item)? visible;
+
+  /// Nur lesen: kein Anlegen, Ändern oder Löschen.
+  final bool readOnly;
 }
 
 String two(int n) => n.toString().padLeft(2, '0');

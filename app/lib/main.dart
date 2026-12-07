@@ -51,7 +51,15 @@ Future<(Core, VaultOpener)> openCore() async {
     } on CoreException {
       if (!create && !vaultFile.existsSync()) return null;
     }
-    vault.call({'cmd': 'open', 'path': vaultFile.path, 'key': key, 'platform': platform});
+    try {
+      vault.call({'cmd': 'open', 'path': vaultFile.path, 'key': key, 'platform': platform});
+    } on CoreException {
+      // Nicht lesbar (z. B. nach dem Zurücksetzen des Geräts übrig geblieben): Der Bereich ist dann
+      // verloren und wird neu angelegt oder neu betreten. Der Pflegekreis ist davon nicht betroffen.
+      if (vaultFile.existsSync()) vaultFile.deleteSync();
+      if (!create) return null;
+      vault.call({'cmd': 'open', 'path': vaultFile.path, 'key': key, 'platform': platform});
+    }
     return vault;
   }
 

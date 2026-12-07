@@ -23,6 +23,24 @@ public class KissenpostCorePlugin: NSObject, FlutterPlugin {
     /// Wartet auf das Token von Apple
     private var pendingPush: FlutterResult?
 
+    /// Verdeckt den Inhalt, solange die App nicht im Vordergrund ist (Übersicht der offenen Apps).
+    private var cover: UIView?
+
+    public func applicationWillResignActive(_ application: UIApplication) {
+        guard cover == nil, let window = application.windows.first(where: { $0.isKeyWindow }) ?? application.windows.first else { return }
+        let view = UIView(frame: window.bounds)
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.backgroundColor = UIColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1)
+        view.isAccessibilityElement = false
+        window.addSubview(view)
+        cover = view
+    }
+
+    public func applicationDidBecomeActive(_ application: UIApplication) {
+        cover?.removeFromSuperview()
+        cover = nil
+    }
+
     public func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
         pendingPush?(hex)

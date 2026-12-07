@@ -96,6 +96,34 @@ void main() {
     expect(state.vaultReady, isFalse);
   });
 
+  test('Tagebuch: steht nur im Bereich, solange die gepflegte Person es teilt', () {
+    final core = FakeCore()..seedCircle();
+    core.local['diary'] = <String, dynamic>{
+      '2026-12-01': <String, dynamic>{'date': '2026-12-01', 'erschoepfung': 8, 'note': 'Nach Arzttermin', '_cat': 5},
+    };
+    final vault = FakeCore(me: 'vault-me');
+    final state = AppState(core);
+    final service = VaultService(state, fakeVault(vault));
+    addTearDown(service.dispose);
+    expect(state.vault!.items('diary'), isEmpty);
+
+    state.setLocal('diary_share', true);
+    expect(state.vault!.item('diary', '2026-12-01')!['note'], 'Nach Arzttermin');
+    final sent = vault.log.where((c) => c['cmd'] == 'submit').length;
+    state.reload();
+    expect(vault.log.where((c) => c['cmd'] == 'submit'), hasLength(sent), reason: 'ohne Änderung wird nichts erneut gesendet');
+
+    state.setLocal('diary', <String, dynamic>{
+      '2026-12-01': <String, dynamic>{'date': '2026-12-01', 'erschoepfung': 6, '_cat': 5},
+    });
+    expect(state.vault!.item('diary', '2026-12-01')!['erschoepfung'], 6);
+    expect(state.vault!.item('diary', '2026-12-01')!.containsKey('note'), isFalse);
+    expect(core.data!.containsKey('diary'), isFalse, reason: 'nie im Pflegekreis');
+
+    state.setLocal('diary_share', false);
+    expect(state.vault!.items('diary'), isEmpty);
+  });
+
   testWidgets('Pflegeperson ohne Vertrauen sieht keine Medikamente, die gepflegte Person wählt Vertraute', (tester) async {
     tester.view.physicalSize = const Size(1200, 6000);
     tester.view.devicePixelRatio = 2;

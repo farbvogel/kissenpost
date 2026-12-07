@@ -42,7 +42,7 @@ class CollectionPage extends StatelessWidget {
     final finished = done == null ? const <Entry>[] : all.where((e) => e.value[done] == true).toList();
     return KpPage(
       title: spec.title,
-      action: FilledButton.icon(onPressed: () => _edit(context, s), icon: const Icon(Icons.add), label: Text(spec.addLabel)),
+      action: spec.readOnly ? null : FilledButton.icon(onPressed: () => _edit(context, s), icon: const Icon(Icons.add), label: Text(spec.addLabel)),
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -129,13 +129,15 @@ class CollectionPage extends StatelessWidget {
                   ]),
                 ),
               ),
-              IconButton(
+              if (!spec.readOnly)
+                IconButton(
                 tooltip: '$title ändern',
                 constraints: const BoxConstraints(minWidth: kpMinTouch, minHeight: kpMinTouch),
                 onPressed: () => _edit(context, s, id: e.key, item: item),
                 icon: const Icon(Icons.edit_outlined),
               ),
-              IconButton(
+              if (!spec.readOnly)
+                IconButton(
                 tooltip: '$title löschen',
                 constraints: const BoxConstraints(minWidth: kpMinTouch, minHeight: kpMinTouch),
                 onPressed: () async {

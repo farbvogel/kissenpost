@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_state.dart';
 import '../../design/theme.dart';
+import '../../design/widgets.dart';
+import '../circle/circle_page.dart' show confirm;
 import 'collection_page.dart';
 import 'meds.dart';
 import 'report_page.dart';
@@ -260,7 +262,8 @@ final diarySpec = ListSpec(
   store: const LocalStore('diary'),
   addLabel: 'Tag eintragen',
   empty: 'Noch keine Einträge.',
-  note: 'Nur auf diesem Gerät. Der Kreis sieht dein Tagebuch nicht. Für jeden Tag gibt es einen Eintrag.',
+  note: 'Für jeden Tag gibt es einen Eintrag. Das Tagebuch bleibt auf diesem Gerät, außer du teilst es unten mit deinen Vertrauten.',
+  header: (context) => const _DiaryShare(),
   fields: [
     const FieldSpec('date', 'Tag', FieldKind.date),
     for (final (key, label) in diaryScales)
@@ -278,6 +281,61 @@ final diarySpec = ListSpec(
   ].where((t) => t.isNotEmpty).join('\n'),
   sort: (a, b) => b.key.compareTo(a.key),
 );
+
+/// Das Tagebuch der gepflegten Person, wie Vertraute es sehen (nur lesen).
+final sharedDiarySpec = ListSpec(
+  title: 'Tagebuch',
+  icon: Icons.auto_stories_outlined,
+  store: const CircleStore('diary', vault: true),
+  addLabel: '',
+  empty: 'Noch keine Einträge.',
+  note: 'Mit dir als vertrauter Person geteilt. Nur lesen.',
+  fields: const [],
+  titleOf: diarySpec.titleOf,
+  subtitleOf: diarySpec.subtitleOf,
+  sort: (a, b) => b.key.compareTo(a.key),
+  readOnly: true,
+);
+
+/// Schalter: Tagebuch mit den Vertrauten teilen.
+class _DiaryShare extends StatelessWidget {
+  const _DiaryShare();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final c = context.kp;
+    if (!s.ownsVault) return const SizedBox.shrink();
+    final on = s.local['diary_share'] == true;
+    final names = s.trustedDevices.map(s.nameOf).join(', ');
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      KpChoice(
+        selected: on,
+        onTap: () async {
+          if (!on) {
+            final ok = await confirm(
+              context,
+              title: 'Tagebuch teilen?',
+              text: 'Deine Vertrauten können dann alle Einträge lesen, auch die älteren. Ändern können sie nichts. '
+                  'Du kannst das jederzeit beenden, dann verschwinden die Einträge bei ihnen wieder.',
+              action: 'Teilen',
+            );
+            if (!ok) return;
+          }
+          s.setLocal('diary_share', !on);
+        },
+        child: Text('Mit Vertrauten teilen: ${on ? 'Ja' : 'Nein'}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        on
+            ? (names.isEmpty ? 'Du hast noch keine Vertrauten gewählt. Das geht unter Kreis.' : 'Lesen können: $names.')
+            : 'Gerade liest niemand mit.',
+        style: TextStyle(fontSize: 16, color: c.ink2, height: 1.3),
+      ),
+    ]);
+  }
+}
 
 /// Übersicht aller Listen für den Alltag.
 class DailyPage extends StatelessWidget {
@@ -324,8 +382,9 @@ class DailyPage extends StatelessWidget {
         tile(wikiSpec, 'Wissen für Helfende'),
         tile(notesSpec, 'Für alle im Kreis'),
         tile(privateNotesSpec, 'Nur auf diesem Gerät'),
+        if (vault && !s.ownsVault && s.vItems('diary').isNotEmpty) tile(sharedDiarySpec, 'Geteilt von ${s.nameOf(s.vaultOwner)}'),
         if (s.role == Role.patient) ...[
-          tile(diarySpec, 'Nur auf diesem Gerät'),
+          tile(diarySpec, s.local['diary_share'] == true && s.ownsVault ? 'Mit Vertrauten geteilt' : 'Nur auf diesem Gerät'),
           _HubTile(
             icon: Icons.description_outlined,
             title: 'Arztbericht',
