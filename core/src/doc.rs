@@ -88,6 +88,17 @@ impl Doc {
         if !valid_name(&op.c) || !valid_name(&op.i) || !self.allowed(op, by) {
             return false;
         }
+        if op.k == "admin" {
+            // Mitverwaltung vergeben: nur durch die Verwaltung, nur an ein eingetragenes Mitglied
+            let ok = op.c == "members"
+                && self.admins.iter().any(|a| a == by)
+                && self.get("members", &op.i).is_some()
+                && !self.admins.contains(&op.i);
+            if ok {
+                self.admins.push(op.i.clone());
+            }
+            return ok;
+        }
         if !op.id.is_empty() {
             if self.seen.contains(&op.id) {
                 return false;
@@ -281,6 +292,23 @@ mod tests {
         assert!(!d.apply(&Op::del("members", "anna", 5), "anna", 5));
         assert!(!d.apply(&Op::put("circle", "info", json!({ "name": "x" }), 6), "anna", 6));
         assert!(d.apply(&Op::del("members", "anna", 7), "admin", 7));
+    }
+
+    #[test]
+    fn mitverwaltung_vergibt_nur_die_verwaltung() {
+        let mut d = doc();
+        d.apply(&Op::put("members", "anna", json!({ "name": "Anna", "role": "carer" }), 1), "admin", 1);
+        d.apply(&Op::put("members", "ben", json!({ "name": "Ben", "role": "carer" }), 2), "admin", 2);
+        let grant = |who: &str| Op { k: "admin".into(), c: "members".into(), i: who.into(), ..Default::default() };
+        assert!(!d.apply(&grant("anna"), "anna", 3), "nicht sich selbst");
+        assert!(!d.apply(&grant("ben"), "anna", 4));
+        assert!(!d.apply(&grant("fremd"), "admin", 5), "nur eingetragene Mitglieder");
+        assert!(d.apply(&grant("anna"), "admin", 6));
+        assert!(!d.apply(&grant("anna"), "admin", 7), "nur einmal");
+        assert_eq!(d.admins, vec!["admin", "anna"]);
+        // Anna verwaltet jetzt mit
+        assert!(d.apply(&grant("ben"), "anna", 8));
+        assert!(d.apply(&Op::put("circle", "info", json!({ "name": "Neu" }), 9), "anna", 9));
     }
 
     #[test]

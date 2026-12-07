@@ -92,6 +92,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         const SizedBox(height: 16),
+        const KpCard(title: 'App-Sperre', icon: Icons.lock_outline, child: _LockSettings()),
+        const SizedBox(height: 16),
         KpCard(
           title: 'Mitteilungen',
           icon: Icons.notifications_outlined,
@@ -140,6 +142,107 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _LockSettings extends StatefulWidget {
+  const _LockSettings();
+
+  @override
+  State<_LockSettings> createState() => _LockSettingsState();
+}
+
+class _LockSettingsState extends State<_LockSettings> {
+  final _old = TextEditingController();
+  final _new = TextEditingController();
+  final _repeat = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _old.dispose();
+    _new.dispose();
+    _repeat.dispose();
+    super.dispose();
+  }
+
+  void _done(String message) {
+    _old.clear();
+    _new.clear();
+    _repeat.clear();
+    setState(() => _error = null);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _save(AppState s) {
+    final pin = _new.text.trim();
+    if (!RegExp(r'^\d{4,8}$').hasMatch(pin)) {
+      setState(() => _error = 'Die PIN besteht aus 4 bis 8 Ziffern.');
+      return;
+    }
+    if (pin != _repeat.text.trim()) {
+      setState(() => _error = 'Die beiden Eingaben sind verschieden.');
+      return;
+    }
+    try {
+      s.setPin(s.lockEnabled ? _old.text.trim() : null, pin);
+      _done('App-Sperre ist eingeschaltet');
+    } on CoreException {
+      s.reload();
+      setState(() => _error = 'Die bisherige PIN stimmt nicht.');
+    }
+  }
+
+  void _remove(AppState s) {
+    try {
+      s.clearPin(_old.text.trim());
+      _done('App-Sperre ist ausgeschaltet');
+    } on CoreException {
+      s.reload();
+      setState(() => _error = 'Die bisherige PIN stimmt nicht.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final c = context.kp;
+    final on = s.lockEnabled;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          on
+              ? 'Eingeschaltet. Kissenpost fragt nach der PIN, sobald du die App verlassen hast.'
+              : 'Mit einer PIN kann niemand die App öffnen, der dein entsperrtes Handy in die Hand bekommt. '
+                  'Der Notruf bleibt auch gesperrt erreichbar.',
+          style: TextStyle(fontSize: 16, color: c.ink2, height: 1.3),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Merke dir die PIN gut. Ohne sie hilft nur „Gerät zurücksetzen“, dabei gehen die Daten auf diesem Gerät verloren.',
+          style: TextStyle(fontSize: 16, color: c.ink2, height: 1.3),
+        ),
+        const SizedBox(height: 12),
+        if (on) ...[
+          KpField(controller: _old, label: 'Bisherige PIN', pin: true),
+          const SizedBox(height: 6),
+        ],
+        KpField(controller: _new, label: on ? 'Neue PIN' : 'PIN (4 bis 8 Ziffern)', pin: true),
+        const SizedBox(height: 6),
+        KpField(controller: _repeat, label: 'PIN wiederholen', pin: true),
+        if (_error != null) ...[
+          const SizedBox(height: 6),
+          Semantics(liveRegion: true, child: Text(_error!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+        ],
+        const SizedBox(height: 10),
+        FilledButton(onPressed: () => _save(s), child: Text(on ? 'PIN ändern' : 'Sperre einschalten')),
+        if (on) ...[
+          const SizedBox(height: 10),
+          OutlinedButton(onPressed: () => _remove(s), child: const Text('Sperre ausschalten')),
+        ],
       ],
     );
   }

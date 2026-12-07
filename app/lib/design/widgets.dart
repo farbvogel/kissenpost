@@ -194,7 +194,11 @@ class KpField extends StatelessWidget {
     this.url = false,
     this.lines = 1,
     this.onSubmitted,
+    this.pin = false,
   });
+
+  /// Zifferneingabe, verdeckt.
+  final bool pin;
 
   final TextEditingController controller;
   final String label;
@@ -218,10 +222,12 @@ class KpField extends StatelessWidget {
           controller: controller,
           minLines: lines,
           maxLines: lines,
-          autocorrect: !caps && !url,
-          enableSuggestions: !caps && !url,
+          autocorrect: !caps && !url && !pin,
+          enableSuggestions: !caps && !url && !pin,
           textCapitalization: caps ? TextCapitalization.characters : (url ? TextCapitalization.none : TextCapitalization.sentences),
-          keyboardType: url ? TextInputType.url : (lines > 1 ? TextInputType.multiline : TextInputType.text),
+          keyboardType: pin ? TextInputType.number : (url ? TextInputType.url : (lines > 1 ? TextInputType.multiline : TextInputType.text)),
+          obscureText: pin,
+          maxLength: pin ? 8 : null,
           onSubmitted: onSubmitted,
           style: TextStyle(fontSize: 19, color: c.ink),
           cursorColor: c.ink,

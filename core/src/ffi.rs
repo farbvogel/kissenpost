@@ -110,6 +110,19 @@ fn dispatch(req: &Value) -> Result<Value, CoreError> {
             e.remove_member(text(req, "device_id")?)?;
             Value::Null
         }
+        "grant_admin" => {
+            e.grant_admin(text(req, "device_id")?)?;
+            Value::Null
+        }
+        "lock_set" => {
+            e.lock_set(req["old"].as_str(), text(req, "pin")?)?;
+            Value::Null
+        }
+        "lock_clear" => {
+            e.lock_clear(text(req, "pin")?)?;
+            Value::Null
+        }
+        "lock_check" => json!(e.lock_check(text(req, "pin")?)?),
         "join_begin" => {
             e.join_begin(text(req, "code")?, text(req, "name")?)?;
             Value::Null

@@ -62,6 +62,24 @@ class CirclePage extends StatelessWidget {
                 FilledButton(onPressed: () => _invite(context, s, 'carer'), child: const Text('Pflegeperson einladen')),
                 const SizedBox(height: 10),
                 OutlinedButton(onPressed: () => _invite(context, s, 'family'), child: const Text('Familie oder Freund einladen')),
+                if (s.role != Role.patient) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton(onPressed: () => _invite(context, s, 'patient'), child: const Text('Neues Gerät der gepflegten Person einladen')),
+                ],
+                if (s.role == Role.patient && s.admins.length < 2) ...[
+                  const SizedBox(height: 12),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.info_outline, size: 20, color: c.ink2),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Tipp: Lass eine Vertrauensperson mitverwalten (Symbol neben dem Namen). '
+                        'Sonst ist der Kreis verloren, wenn dein Handy kaputt oder weg ist.',
+                        style: TextStyle(fontSize: 15, color: c.ink2, height: 1.3),
+                      ),
+                    ),
+                  ]),
+                ],
               ],
             ),
           ),
@@ -121,7 +139,8 @@ class _MemberTile extends StatelessWidget {
     final c = context.kp;
     final member = s.item('members', device);
     final name = (member?['name'] as String?) ?? 'Neues Mitglied';
-    final role = roleNames[member?['role']] ?? 'Mitglied';
+    final coAdmin = s.admins.contains(device);
+    final role = '${roleNames[member?['role']] ?? 'Mitglied'}${coAdmin ? ', verwaltet den Kreis' : ''}';
     final me = device == s.deviceId;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -139,6 +158,28 @@ class _MemberTile extends StatelessWidget {
               Text(role, style: TextStyle(fontSize: 16, color: c.ink2)),
             ]),
           ),
+          if (s.isAdmin && !me && !coAdmin && member != null)
+            IconButton(
+              tooltip: '$name mitverwalten lassen',
+              constraints: const BoxConstraints(minWidth: kpMinTouch, minHeight: kpMinTouch),
+              icon: const Icon(Icons.admin_panel_settings_outlined),
+              onPressed: () async {
+                final ok = await confirm(
+                  context,
+                  title: '$name mitverwalten lassen?',
+                  text: '$name kann dann einladen, Beitritte bestätigen und Mitglieder entfernen, auch dich. '
+                      'Das lässt sich nur zurücknehmen, indem du $name entfernst. '
+                      'Sinnvoll für eine Person, der du ganz vertraust: Geht dein Handy verloren, kann sie dich wieder in den Kreis holen.',
+                  action: 'Mitverwalten lassen',
+                );
+                if (!ok) return;
+                try {
+                  s.run({'cmd': 'grant_admin', 'device_id': device});
+                } on CoreException catch (e) {
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorText(e.code))));
+                }
+              },
+            ),
           if (s.isAdmin && !me)
             IconButton(
               tooltip: '$name entfernen',

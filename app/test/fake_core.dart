@@ -14,6 +14,8 @@ class FakeCore implements Core {
   final List<Map<String, Object?>> log = [];
   final List<String> devices = [];
   String? relay;
+  String? pin;
+  final List<String> coAdmins = [];
   var _clock = 1000;
 
   void seedCircle({String role = 'patient', String name = 'Mia'}) {
@@ -75,6 +77,7 @@ class FakeCore implements Core {
               : <String, dynamic>{
                   'group_id': 'g',
                   'admin': admin,
+                  'admins': [if (admin) me, ...coAdmins],
                   'devices': List<String>.of(devices),
                   'data': {
                     for (final e in data!.entries) e.key: <String, dynamic>{for (final i in e.value.entries) i.key: i.value},
@@ -85,6 +88,7 @@ class FakeCore implements Core {
                 },
           'join': join,
           'invites': invites,
+          'lock': pin == null ? null : <String, dynamic>{'wait_ms': 0, 'fails': 0},
         };
       case 'set_local':
         local[cmd['key']! as String] = cmd['value'];
@@ -116,6 +120,19 @@ class FakeCore implements Core {
         return invites.last;
       case 'invite_cancel':
         invites.removeWhere((i) => i['id'] == cmd['id']);
+        return null;
+      case 'lock_set':
+        if (pin != null && cmd['old'] != pin) throw const CoreException('forbidden');
+        pin = cmd['pin']! as String;
+        return null;
+      case 'lock_clear':
+        if (cmd['pin'] != pin) throw const CoreException('forbidden');
+        pin = null;
+        return null;
+      case 'lock_check':
+        return pin == null || cmd['pin'] == pin;
+      case 'grant_admin':
+        coAdmins.add(cmd['device_id']! as String);
         return null;
       case 'invite_admit':
         invites.firstWhere((i) => i['id'] == cmd['id'])['state'] = 'admitting';

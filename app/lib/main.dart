@@ -9,6 +9,7 @@ import 'app/sync.dart';
 import 'design/theme.dart';
 import 'design/tokens.dart';
 import 'features/home_page.dart';
+import 'features/lock_page.dart';
 import 'features/onboarding/join_page.dart';
 import 'features/onboarding/welcome_page.dart';
 
@@ -135,6 +136,7 @@ class KissenpostApp extends StatefulWidget {
 class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserver {
   SyncService? _sync;
   bool _pushAsked = false;
+  final _nav = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
@@ -179,6 +181,11 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
       }
     } else if (lifecycle == AppLifecycleState.paused) {
       _sync?.stop();
+      // Beim Verlassen sperren. Unterseiten schließen, damit nach dem Entsperren nichts offen liegt.
+      if (widget.state.lockEnabled) {
+        _nav.currentState?.popUntil((r) => r.isFirst);
+        widget.state.lockNow();
+      }
     }
   }
 
@@ -199,6 +206,7 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
         listenable: state,
         builder: (context, _) => MaterialApp(
           title: 'Kissenpost',
+          navigatorKey: _nav,
           debugShowCheckedModeBanner: false,
           locale: const Locale('de'),
           supportedLocales: const [Locale('de')],
@@ -230,6 +238,7 @@ class _Root extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    if (state.locked) return const LockPage();
     if (state.inCircle) return const HomePage();
     if (state.join != null) return const JoinPage();
     return const WelcomePage();

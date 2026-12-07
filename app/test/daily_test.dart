@@ -125,6 +125,7 @@ void main() {
     await tester.tap(find.text('Tag eintragen'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Erschöpfung mehr'));
+    await tester.pump();
     await tester.tap(find.byTooltip('Erschöpfung mehr'));
     await tester.pumpAndSettle();
     expect(find.text('2 von 10'), findsOneWidget);
@@ -203,9 +204,9 @@ void main() {
       await tester.tap(find.text(spec.addLabel));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: spec.title);
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
     }
   });

@@ -60,6 +60,9 @@ struct Persist {
     tasks: VecDeque<Task>,
     push_token: Option<String>,
     push_dirty: bool,
+    /// App-Sperre (PIN als Argon2id-Hash)
+    #[serde(default)]
+    lock: Option<Lock>,
     /// Schlüsselmaterial von OpenMLS
     mls: Vec<(String, String)>,
 }
@@ -68,6 +71,29 @@ impl Drop for Persist {
     fn drop(&mut self) {
         self.seed.zeroize();
     }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Lock {
+    salt: Vec<u8>,
+    hash: Vec<u8>,
+    fails: u32,
+    /// Nächster Versuch frühestens (Millisekunden)
+    until: i64,
+}
+
+fn pin_hash(pin: &str, salt: &[u8]) -> Result<Vec<u8>, CoreError> {
+    use argon2::{Algorithm, Argon2, Params, Version};
+    // 19 MiB, 2 Durchläufe (OWASP-Empfehlung für Argon2id). Eine PIN ist kurz: Der eigentliche Schutz
+    // gegen Durchprobieren sind die Wartezeiten und dass der Hash nur verschlüsselt auf dem Gerät liegt.
+    let params = Params::new(19 * 1024, 2, 1, Some(32)).map_err(|_| CoreError::Crypto)?;
+    let mut out = vec![0u8; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password_into(pin.as_bytes(), salt, &mut out).map_err(|_| CoreError::Crypto)?;
+    Ok(out)
+}
+
+fn valid_pin(pin: &str) -> bool {
+    (4..=8).contains(&pin.len()) && pin.chars().all(|c| c.is_ascii_digit())
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -185,6 +211,7 @@ enum Task {
     Reveal { payload: String },
     FetchWelcome,
     PutMember { device_id: String },
+    PutAdmin { device_id: String },
     Commit { kind: CommitKind, out: Option<CommitOut> },
     PostWelcome { to: String, welcome: String, epoch: u64 },
     DeleteMember { device_id: String },
@@ -569,7 +596,7 @@ impl Engine {
         if !self.is_admin() {
             return Err(CoreError::Forbidden);
         }
-        if !matches!(role, "carer" | "family") {
+        if !matches!(role, "carer" | "family" | "patient") {
             return Err(CoreError::InvalidFormat);
         }
         let inv = invite::new_invite();
@@ -649,6 +676,78 @@ impl Engine {
         self.p.tasks.push_back(Task::Commit { kind: CommitKind::Add { invite_id: id.to_string() }, out: None });
         self.touch();
         Ok(())
+    }
+
+    /// Einem Mitglied die Mitverwaltung geben (einladen, zulassen, entfernen). So bleibt der Kreis
+    /// verwaltbar, wenn das Gerät der gepflegten Person verloren geht. Lässt sich nicht zurücknehmen,
+    /// außer durch Entfernen des Mitglieds.
+    pub fn grant_admin(&mut self, device_id: &str) -> Result<(), CoreError> {
+        if !self.is_admin() || device_id == self.p.device_id {
+            return Err(CoreError::Forbidden);
+        }
+        self.leaf_of(device_id).ok_or(CoreError::NotFound)?;
+        let c = self.p.circle.as_ref().ok_or(CoreError::State)?;
+        if c.doc.admins.iter().any(|a| a == device_id) {
+            return Ok(());
+        }
+        if !self.p.tasks.iter().any(|t| matches!(t, Task::PutAdmin { device_id: d } if d == device_id)) {
+            self.p.tasks.push_back(Task::PutAdmin { device_id: device_id.to_string() });
+            self.touch();
+        }
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // App-Sperre
+    // -----------------------------------------------------------------------------------------
+
+    /// PIN setzen oder ändern (4 bis 8 Ziffern). Ist schon eine gesetzt, muss die alte stimmen.
+    pub fn lock_set(&mut self, old: Option<&str>, pin: &str) -> Result<(), CoreError> {
+        if !valid_pin(pin) {
+            return Err(CoreError::InvalidFormat);
+        }
+        if self.p.lock.is_some() && !self.lock_check(old.unwrap_or(""))? {
+            return Err(CoreError::Forbidden);
+        }
+        let salt: [u8; 16] = random();
+        self.p.lock = Some(Lock { hash: pin_hash(pin, &salt)?, salt: salt.to_vec(), fails: 0, until: 0 });
+        self.touch();
+        Ok(())
+    }
+
+    /// Sperre ausschalten. Die PIN muss stimmen.
+    pub fn lock_clear(&mut self, pin: &str) -> Result<(), CoreError> {
+        if self.p.lock.is_some() && !self.lock_check(pin)? {
+            return Err(CoreError::Forbidden);
+        }
+        self.p.lock = None;
+        self.touch();
+        Ok(())
+    }
+
+    /// Prüft die PIN. Nach 5 Fehlversuchen wachsen die Wartezeiten (30 s, 1 min, 2 min ... höchstens 15 min).
+    /// Während einer Wartezeit wird gar nicht geprüft.
+    pub fn lock_check(&mut self, pin: &str) -> Result<bool, CoreError> {
+        let now = self.now();
+        let Some(lock) = self.p.lock.as_mut() else { return Ok(true) };
+        if now < lock.until {
+            return Ok(false);
+        }
+        let hash = pin_hash(pin, &lock.salt)?;
+        // Vergleich ohne frühen Abbruch
+        let same = hash.len() == lock.hash.len() && hash.iter().zip(&lock.hash).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0;
+        if same {
+            lock.fails = 0;
+            lock.until = 0;
+        } else {
+            lock.fails += 1;
+            if lock.fails >= 5 {
+                let wait = (30_000i64 << (lock.fails - 5).min(5)).min(15 * 60_000);
+                lock.until = now + wait;
+            }
+        }
+        self.touch();
+        Ok(same)
     }
 
     /// Mitglied entfernen: neuer Kreisschlüssel ohne dieses Gerät, danach beim Relay austragen.
@@ -952,6 +1051,10 @@ impl Engine {
             Task::PutMember { device_id } => {
                 Some(self.request(Inflight::Task(task.clone()), "PUT", format!("/v1/groups/{}/members/{device_id}", gid?), Some(json!({})), true))
             }
+            Task::PutAdmin { device_id } => {
+                let body = json!({ "admin": true });
+                Some(self.request(Inflight::Task(task.clone()), "PUT", format!("/v1/groups/{}/members/{device_id}", gid?), Some(body), true))
+            }
             Task::DeleteMember { device_id } => {
                 Some(self.request(Inflight::Task(task.clone()), "DELETE", format!("/v1/groups/{}/members/{device_id}", gid?), None, true))
             }
@@ -1159,7 +1262,7 @@ impl Engine {
             c.removed = true;
             c.outbox.clear();
         }
-        self.p.tasks.retain(|t| !matches!(t, Task::Fetch | Task::Commit { .. } | Task::PutMember { .. } | Task::PostWelcome { .. } | Task::DeleteMember { .. }));
+        self.p.tasks.retain(|t| !matches!(t, Task::Fetch | Task::Commit { .. } | Task::PutMember { .. } | Task::PutAdmin { .. } | Task::PostWelcome { .. } | Task::DeleteMember { .. }));
         self.touch();
     }
 
@@ -1287,6 +1390,14 @@ impl Engine {
                         })
                         .collect();
                     self.p.tasks.retain(|t| !matches!(t, Task::Commit { kind: CommitKind::Add { invite_id }, .. } if failed.contains(invite_id)));
+                }
+            }
+            Task::PutAdmin { device_id } => {
+                self.pop_task(|t| matches!(t, Task::PutAdmin { device_id: d } if *d == device_id));
+                if status == 204 {
+                    // Der Relay kennt die neue Verwaltung: jetzt erfährt es der Kreis
+                    let op = doc::Op { k: "admin".into(), c: "members".into(), i: device_id, ..Default::default() };
+                    self.submit(vec![op], false, false)?;
                 }
             }
             Task::DeleteMember { device_id } => self.pop_task(|t| matches!(t, Task::DeleteMember { device_id: d } if *d == device_id)),
@@ -1730,6 +1841,7 @@ impl Engine {
             "join": join,
             "invites": self.p.invites.iter().map(Self::invite_json).collect::<Vec<_>>(),
             "busy": !self.p.tasks.is_empty(),
+            "lock": self.p.lock.as_ref().map(|l| json!({ "wait_ms": (l.until - self.now()).max(0), "fails": l.fails })),
         })
     }
 }

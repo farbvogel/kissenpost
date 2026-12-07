@@ -56,7 +56,47 @@ class AppState extends ChangeNotifier {
     reload();
   }
 
+  // ---------- App-Sperre ----------
+
+  bool get lockEnabled => view['lock'] != null;
+
+  /// Seit dem letzten Entsperren offen. Nur im Arbeitsspeicher: nach jedem Start gesperrt.
+  bool _unlocked = false;
+
+  bool get locked => lockEnabled && !_unlocked;
+
+  /// Wartezeit nach zu vielen Fehlversuchen.
+  Duration get lockWait => Duration(milliseconds: ((view['lock'] as Map<String, dynamic>?)?['wait_ms'] as num?)?.toInt() ?? 0);
+
+  bool unlock(String pin) {
+    final ok = core.call({'cmd': 'lock_check', 'pin': pin}) == true;
+    if (ok) _unlocked = true;
+    reload();
+    return ok;
+  }
+
+  void lockNow() {
+    if (lockEnabled && _unlocked) {
+      _unlocked = false;
+      notifyListeners();
+    }
+  }
+
+  /// PIN setzen oder ändern. Danach bleibt die App bis zum nächsten Verlassen offen.
+  void setPin(String? old, String pin) {
+    core.call({'cmd': 'lock_set', 'old': old, 'pin': pin});
+    _unlocked = true;
+    reload();
+  }
+
+  void clearPin(String pin) {
+    core.call({'cmd': 'lock_clear', 'pin': pin});
+    reload();
+  }
+
   // ---------- Kreis ----------
+
+  List<String> get admins => ((circle?['admins'] as List?) ?? const []).cast<String>();
 
   String get deviceId => view['device_id'] as String? ?? '';
 

@@ -424,3 +424,89 @@ fn gefaelschter_stand_wird_ignoriert() {
     a.sync();
     assert_eq!(a.e.view()["circle"]["data"]["circle"]["info"]["name"], "Kreis");
 }
+
+/// Mitverwaltung: Der Kreis bleibt verwaltbar, wenn das Gerät der gepflegten Person verloren geht.
+#[test]
+fn mitverwaltung_rettet_den_kreis() {
+    let Ok(base) = std::env::var("RELAY_URL") else { return };
+    let mut a = Dev::new(&base, "ios");
+    a.e.create_circle("Kreis", "Mia").unwrap();
+    a.pump();
+    let mut b = Dev::new(&base, "android");
+    join(&mut a, &mut b, "Ben", false);
+    let (a_id, b_id) = (a.e.device_id().to_string(), b.e.device_id().to_string());
+
+    assert!(matches!(b.e.invite_new("carer"), Err(CoreError::Forbidden)));
+    assert!(matches!(b.e.grant_admin(&a_id), Err(CoreError::Forbidden)), "Mitglieder vergeben keine Verwaltung");
+    a.e.grant_admin(&b_id).unwrap();
+    a.pump();
+    b.sync();
+    assert_eq!(b.e.view()["circle"]["admin"], true);
+    assert_eq!(b.e.view()["circle"]["admins"], json!([a_id, b_id]));
+
+    // Mias Handy ist weg. Ben lädt ihr neues Gerät ein und entfernt das alte.
+    let mut a2 = Dev::new(&base, "ios");
+    let inv = b.e.invite_new("patient").unwrap();
+    b.pump();
+    a2.e.join_begin(inv["code"].as_str().unwrap(), "Mia").unwrap();
+    a2.pump();
+    b.sync();
+    a2.sync();
+    b.sync();
+    let id = b.e.view()["invites"][0]["id"].as_str().unwrap().to_string();
+    b.e.invite_admit(&id).unwrap();
+    b.pump();
+    a2.e.join_confirm().unwrap();
+    a2.sync();
+    a2.sync();
+    let v = a2.e.view();
+    assert_eq!(v["circle"]["data"]["members"][a2.e.device_id()]["role"], "patient");
+    assert_eq!(v["circle"]["data"]["circle"]["info"]["name"], "Kreis", "Stand kommt von Ben");
+    b.e.remove_member(&a_id).unwrap();
+    b.pump();
+    a2.sync();
+    assert_eq!(a2.e.view()["circle"]["devices"].as_array().unwrap().len(), 2);
+    a.sync();
+    assert_eq!(a.e.view()["circle"]["removed"], true, "das alte Gerät ist draußen");
+    // Ben gibt Mias neuem Gerät die Verwaltung zurück
+    b.e.grant_admin(a2.e.device_id()).unwrap();
+    b.pump();
+    a2.sync();
+    assert_eq!(a2.e.view()["circle"]["admin"], true);
+    a2.e.invite_new("carer").unwrap();
+    a2.pump();
+    assert_eq!(a2.e.view()["invites"][0]["posted"], true);
+}
+
+#[test]
+fn app_sperre_mit_wartezeit() {
+    let path = std::env::temp_dir().join(format!("kp-lock-{}.kps", new_uuid()));
+    let key = new_storage_key();
+    let mut e = Engine::open(&path, key, "android").unwrap();
+    assert!(e.view()["lock"].is_null());
+    assert!(e.lock_check("0000").unwrap(), "ohne Sperre immer offen");
+    assert!(matches!(e.lock_set(None, "12"), Err(CoreError::InvalidFormat)));
+    assert!(matches!(e.lock_set(None, "12ab"), Err(CoreError::InvalidFormat)));
+    e.lock_set(None, "4711").unwrap();
+    assert!(!e.lock_check("0000").unwrap());
+    assert!(e.lock_check("4711").unwrap());
+    assert!(matches!(e.lock_set(Some("0000"), "1234"), Err(CoreError::Forbidden)), "Ändern nur mit alter PIN");
+    assert!(matches!(e.lock_clear("0000"), Err(CoreError::Forbidden)));
+    assert!(e.lock_check("4711").unwrap(), "zwei Fehlversuche sperren noch nicht");
+    for _ in 0..5 {
+        assert!(!e.lock_check("9999").unwrap());
+    }
+    assert!(e.view()["lock"]["wait_ms"].as_i64().unwrap() > 25_000);
+    assert!(!e.lock_check("4711").unwrap(), "in der Wartezeit hilft auch die richtige PIN nicht");
+    // Die Sperre übersteht einen Neustart, samt Wartezeit
+    e.save().unwrap();
+    drop(e);
+    let mut e = Engine::open(&path, key, "android").unwrap();
+    assert!(!e.lock_check("4711").unwrap());
+    e.advance_clock(31_000);
+    assert!(e.lock_check("4711").unwrap());
+    e.lock_set(Some("4711"), "123456").unwrap();
+    e.lock_clear("123456").unwrap();
+    assert!(e.view()["lock"].is_null());
+    let _ = std::fs::remove_file(&path);
+}
