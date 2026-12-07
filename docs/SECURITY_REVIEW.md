@@ -150,3 +150,40 @@ Kern und Server wurden erstmals kompiliert und ausgeführt. Der Server lief dabe
 | 63 | Niedrig | Betrieb | `check.sh` lief ohne `.env` mit leerer Domain weiter | Klare Fehlermeldung |
 
 Nicht geprüft in dieser Runde: die Flutter-App (kein Flutter-SDK in der Bauumgebung) und das Docker-Image selbst (kein Zugriff auf Docker Hub). Beides prüft die CI beim ersten Push.
+
+## Achte Runde (07.12.2026): Kern-Version mit echter Verschlüsselung
+Der Kern (`core/src/engine.rs`) setzt jetzt Kreis, Beitritt und Abgleich um. Geprüft mit `core/tests/e2e.rs` gegen einen echten Relay und mit `app/test/native_e2e_test.dart` über alle Schichten (Dart, Rust-Bibliothek, Relay).
+
+| # | Schwere | Bereich | Befund | Lösung |
+|---|---|---|---|---|
+| 64 | Hoch | Beitritt | Ein böswilliger Relay konnte ein beitretendes Gerät in einen nachgebauten Kreis locken: Das Gerät nahm jedes Welcome an, das zum (vom Angreifer gelieferten) Schlüssel passte, ohne dass die eingeladene Person die Sicherheitsnummer bestätigt hatte | Beim Kurzcode-Weg bestätigen **beide** Seiten die Nummer (`join_confirm`). Vorher fragt das Gerät nicht einmal nach einem Welcome. Test `vertauschte_anfrage_faellt_auf` |
+| 65 | Hoch | Rechte | Ein Mitglied ohne Verwaltungsrechte konnte einem neuen Mitglied einen gefälschten Stand schicken und sich darin zur Verwaltung erklären | Stand (`snap`) nur von Geräten, die schon als Verwaltung bekannt sind (Absender des Welcome). Test `gefaelschter_stand_wird_ignoriert`, per Gegenprobe bestätigt (ohne die Prüfung schlägt er fehl) |
+| 66 | Mittel | Verfügbarkeit | Ein Mitglied konnte beliebig viele Sammlungen anlegen und den Speicher der anderen füllen | Höchstens 64 Sammlungen, je Sammlung eine Obergrenze |
+| 67 | Mittel | Lieferkette | OpenMLS 0.9 bringt vier Meldungen von `cargo audit` mit, alle in nicht benutzten Wegen (NIST-Kurven, AVX-512, Post-Quanten-Suiten) | Einzeln begründet in `core/.cargo/audit.toml`, entfällt mit OpenMLS 0.10 |
+| 68 | Niedrig | Kern | Nach einem abgefangenen Absturz blieb die Sperre des Kerns „vergiftet“, die App hätte bis zum Neustart nichts mehr gekonnt | Sperre wird übernommen |
+| 69 | Info | App | Berechtigungen für Mikrofon und Biometrie standen schon im Manifest, obwohl die Funktionen fehlen | Entfernt, kommen mit den Funktionen |
+
+### Was umgesetzt ist
+- Geräte-Identität Ed25519, zugleich MLS-Credential. Anmeldung am Relay per Challenge mit Zweck-Vorsatz.
+- MLS (OpenMLS 0.9, RustCrypto): `MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519`, nur verschlüsselte Rahmen (auch Commits), Auffüllung auf 64 Byte, Ratchet-Tree im Welcome, höchstens 3 alte Epochen.
+- Schlüsselwechsel: nach 24 Stunden durch die gepflegte Person, nach 48 Stunden durch jedes Mitglied, sofort beim Entfernen und beim Austritt. Gleichzeitige Commits löst der Relay (einer gewinnt, der andere holt nach).
+- Einladung: Kurzcode als Treffpunkt, Anfrage/Antwort/Offenlegung verschlüsselt (beim QR-Weg mit dem 256-bit-Geheimnis), Sicherheitsnummer per Commit-Reveal, KeyPackage an Schlüssel und Geräte-ID gebunden, Welcome nur vom Schlüssel aus der Sicherheitsnummer.
+- Gerätespeicher: eine Datei, XChaCha20-Poly1305, 256-bit-Schlüssel im Android Keystore (AES-GCM-verpackt) bzw. iOS-Schlüsselbund (nur dieses Gerät, nicht in Backups). Atomares Schreiben.
+- Push ohne Inhalt, Mitteilungstext ohne Inhalt.
+- App ohne fremde Dart-Pakete, Netzwerk nur zum eigenen Relay (nur https).
+
+### Bewusste Abweichungen vom Konzept (offen)
+| Konzept | Stand | Folge |
+|---|---|---|
+| SQLCipher | verschlüsselte Datei | gleichwertiger Schutz im Ruhezustand, aber kein Teil-Laden. Für die jetzigen Datenmengen ausreichend |
+| Automerge | Änderungsliste in der Reihenfolge des Relays | einfacher und eindeutig. Wer länger offline ist als `MESSAGE_RETENTION_DAYS`, verliert den Anschluss und muss neu beitreten |
+| Eigene Gruppen je Bereich (Tagebuch, temporär, direkt) | eine Gruppe je Kreis | alle Mitglieder lesen alles. Rollen wirken noch nicht kryptografisch |
+| Sperrliste für entfernte Geräte | fehlt | Wiederbeitritt braucht ohnehin eine neue Einladung und die Bestätigung der gepflegten Person |
+| Wiederherstellung (12 Wörter, Vertrauenspersonen), Backup | fehlt in der App | Verliert die gepflegte Person ihr Gerät, ist der Kreis verloren |
+| App-Sperre, Screenshot-Schutz | fehlt | Schutz nur durch die Gerätesperre |
+| Zertifikat-Pinning | fehlt | es gilt die normale TLS-Prüfung des Betriebssystems |
+| Kritische Warnungen (iPhone) | fehlt, braucht Freigabe von Apple | Notruf kommt als zeitkritische Mitteilung, nicht bei Stummschaltung/Fokus |
+| Texte in `app_de.arb` | Texte stehen noch im Code | nur eine Sprache, kein Sicherheitsthema |
+| Mehrere Geräte je Person | fehlt | jedes Gerät ist ein eigenes Mitglied |
+
+Weiterhin gilt: Vor echter Nutzung mit Gesundheitsdaten externer Pen-Test und Krypto-Review. Der neue Kern ist dafür der wichtigste Prüfgegenstand.
