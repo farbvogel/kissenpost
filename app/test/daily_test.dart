@@ -4,6 +4,7 @@ import 'package:kissenpost/app/app_state.dart';
 import 'package:kissenpost/app/vault.dart';
 import 'package:kissenpost/features/daily/daily_page.dart';
 import 'package:kissenpost/features/daily/meds.dart';
+import 'package:kissenpost/features/daily/pdf.dart';
 import 'package:kissenpost/features/daily/report_page.dart';
 import 'package:kissenpost/features/daily/store.dart';
 import 'package:kissenpost/main.dart';
@@ -175,6 +176,25 @@ void main() {
     expect(text, isNot(contains('01.10.2026')));
     expect(buildReport(state, 180, now: DateTime(2026, 12, 7)), contains('Einträge: 3'));
     expect(buildReport(AppState(FakeCore()..seedCircle()), 14), contains('keine Einträge'));
+  });
+
+  test('PDF: gültiger Aufbau, Umlaute, Umbruch und mehrere Seiten', () {
+    expect(wrapLines('eins zwei drei vier', width: 9), ['eins zwei', 'drei vier']);
+    expect(wrapLines('  eingerückt und lang genug', width: 14), ['  eingerückt', '  und lang', '  genug']);
+    final long = List.generate(120, (i) => 'Zeile ${i + 1}: Erschöpfung „stark“ (8)').join('\n');
+    final pdf = buildPdf(title: 'Verlaufsbericht für Mia', text: long, footer: 'Erstellt mit Kissenpost');
+    final text = String.fromCharCodes(pdf);
+    expect(text, startsWith('%PDF-1.4'));
+    expect(text.trimRight(), endsWith('%%EOF'));
+    expect(text, contains('/Count 3'));
+    expect(text, contains('Seite 3 von 3'));
+    expect(text, contains(r'Ersch\366pfung \204stark\223 \(8\)'), reason: 'Umlaute und Anführungszeichen in WinAnsi, Klammern maskiert');
+    // Die Tabelle am Ende zeigt auf die Objekte
+    final xref = int.parse(RegExp(r'startxref\n(\d+)').firstMatch(text)!.group(1)!);
+    expect(text.substring(xref, xref + 4), 'xref');
+    final first = RegExp(r'\n(\d{10}) 00000 n ').firstMatch(text.substring(xref))!.group(1)!;
+    expect(text.substring(int.parse(first)), startsWith('1 0 obj'));
+    expect(pdf.every((b) => b < 0x80), isTrue, reason: 'nur ASCII, damit alle Längen stimmen');
   });
 
   testWidgets('Pflegende sehen kein Tagebuch, der Notruf steht auch auf Unterseiten', (tester) async {

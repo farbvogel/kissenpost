@@ -1,11 +1,15 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:kissenpost_core/kissenpost_core.dart';
 
 import '../../app/app_state.dart';
 import '../../design/theme.dart';
 import '../../design/widgets.dart';
 import '../home_page.dart';
 import 'daily_page.dart';
+import 'pdf.dart';
 import 'store.dart';
 
 /// Baut den Bericht als reinen Text. Zahlen kommen nur aus dem Tagebuch, nichts wird gedeutet.
@@ -69,7 +73,10 @@ String dateLong(String key) {
 }
 
 class ReportPage extends StatefulWidget {
-  const ReportPage({super.key});
+  const ReportPage({super.key, this.save = KpPlatform.saveFile});
+
+  /// Speichert die PDF-Datei an einem Ort, den die Person wählt. In Tests ersetzbar.
+  final Future<bool> Function(String name, Uint8List data) save;
 
   @override
   State<ReportPage> createState() => _ReportPageState();
@@ -97,7 +104,7 @@ class _ReportPageState extends State<ReportPage> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'Der Bericht entsteht nur auf diesem Gerät aus deinem Tagebuch. Du kannst ihn kopieren und in eine Mail oder ein Dokument einfügen.',
+            'Der Bericht entsteht nur auf diesem Gerät aus deinem Tagebuch. Du kannst ihn als PDF speichern oder kopieren.',
             style: TextStyle(fontSize: 16, color: c.ink2, height: 1.3),
           ),
           const SizedBox(height: 14),
@@ -111,6 +118,22 @@ class _ReportPageState extends State<ReportPage> {
               ),
             ),
           const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final today = DateTime.now();
+              final pdf = buildPdf(
+                title: 'Verlaufsbericht${s.myName.isEmpty ? '' : ' für ${s.myName}'}',
+                text: report,
+                footer: 'Erstellt mit Kissenpost am ${dateLong(dateKey(today))}',
+              );
+              final ok = await widget.save('Verlaufsbericht-${dateKey(today)}.pdf', pdf);
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? 'PDF gespeichert' : 'Nicht gespeichert')));
+            },
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('Als PDF speichern'),
+          ),
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.line)),
