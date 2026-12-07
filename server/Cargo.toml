@@ -28,5 +28,5 @@ lto = "thin"
 
 [dev-dependencies]
 # Nur für die Integrationstests in tests/ (WebSocket-Client)
-tokio-tungstenite = "0.24"
+tokio-tungstenite = "0.30"
 futures-util = { version = "0.3", default-features = false }
