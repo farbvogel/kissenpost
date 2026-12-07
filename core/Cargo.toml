@@ -9,14 +9,14 @@ description = "Gemeinsamer Kern von Kissenpost: Einladungen, Wiederherstellung, 
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
-rand = "0.8"
-sha2 = "0.10"
-hmac = "0.12"
-hkdf = "0.12"
-argon2 = "0.5"
-chacha20poly1305 = "0.10"
+rand = "0.10"
+sha2 = "0.11"
+hmac = "0.13"
+hkdf = "0.13"
+argon2 = "0.6"
+chacha20poly1305 = "0.11"
 zeroize = "1"
-thiserror = "1"
+thiserror = "2"
 
 # Ende-zu-Ende-Verschlüsselung der Kreise (MLS, RFC 9420)
 openmls = "0.9"
@@ -24,15 +24,15 @@ openmls_rust_crypto = "0.6"
 openmls_basic_credential = "0.6"
 openmls_traits = "0.6"
 openmls_memory_storage = "0.6"
-tls_codec = "0.4"
+tls_codec = "0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-base64 = "0.22"
-ed25519-dalek = "2"
+base64 = "0.23"
+ed25519-dalek = "3"
 
 [dev-dependencies]
 # Nur für tests/e2e.rs: HTTP zum Relay, den der Test als Prozess startet
-ureq = { version = "2", features = ["json"] }
+ureq = { version = "3", features = ["json"] }
 
 [profile.release]
 opt-level = 3
