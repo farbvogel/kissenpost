@@ -11,10 +11,12 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::{collections::BTreeMap, sync::Mutex};
 use zeroize::Zeroize;
 
-static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+/// Offene Speicher nach Platz. "main" ist der Pflegekreis, weitere Plätze sind getrennte Bereiche
+/// (z. B. "vault" für Vertraute) mit eigener Gruppe und eigenen Schlüsseln.
+static ENGINES: Mutex<BTreeMap<String, Engine>> = Mutex::new(BTreeMap::new());
 
 fn code(e: &CoreError) -> &'static str {
     match e {
@@ -39,7 +41,11 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, CoreError> {
 fn dispatch(req: &Value) -> Result<Value, CoreError> {
     let cmd = text(req, "cmd")?;
     // Nach einem abgefangenen Absturz bleibt die Sperre "vergiftet": trotzdem weiterarbeiten
-    let mut guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut engines = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
+    let slot = req["slot"].as_str().unwrap_or("main");
+    if slot.is_empty() || slot.len() > 32 || !slot.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(CoreError::InvalidFormat);
+    }
     match cmd {
         "version" => return Ok(json!(crate::version())),
         "new_key" => return Ok(json!(B64.encode(new_storage_key()))),
@@ -52,25 +58,29 @@ fn dispatch(req: &Value) -> Result<Value, CoreError> {
                 return Err(CoreError::InvalidFormat);
             }
             // Erst schließen, dann öffnen: nie zwei Maschinen auf derselben Datei
-            *guard = None;
-            let engine = Engine::open(text(req, "path")?, key, platform)?;
+            let path = text(req, "path")?;
+            engines.remove(slot);
+            if engines.values().any(|e| e.path() == std::path::Path::new(path)) {
+                return Err(CoreError::State);
+            }
+            let engine = Engine::open(path, key, platform)?;
             let view = engine.view();
-            *guard = Some(engine);
+            engines.insert(slot.to_string(), engine);
             return Ok(view);
         }
         "close" => {
-            *guard = None;
+            engines.remove(slot);
             return Ok(Value::Null);
         }
         "wipe" => {
-            if let Some(e) = guard.take() {
+            if let Some(e) = engines.remove(slot) {
                 e.wipe()?;
             }
             return Ok(Value::Null);
         }
         _ => {}
     }
-    let e = guard.as_mut().ok_or(CoreError::State)?;
+    let e = engines.get_mut(slot).ok_or(CoreError::State)?;
     let out = match cmd {
         "view" => e.view(),
         "set_relay" => {
@@ -103,7 +113,10 @@ fn dispatch(req: &Value) -> Result<Value, CoreError> {
             Value::Null
         }
         "invite_admit" => {
-            e.invite_admit(text(req, "id")?)?;
+            match req["expect_device"].as_str() {
+                Some(dev) => e.invite_admit_bound(text(req, "id")?, dev, text(req, "expect_key")?)?,
+                None => e.invite_admit(text(req, "id")?)?,
+            }
             Value::Null
         }
         "remove_member" => {
@@ -254,6 +267,16 @@ mod tests {
         assert_eq!(v["ok"]["relay"], "https://relay.example.de");
         assert_eq!(v["ok"]["circle"]["data"]["status"]["current"]["level"], "ok");
         assert_eq!(call(b"kaputt".to_vec().into_iter().map(|b| b as char).collect::<String>().into())["error"], "invalid_format");
+        // Zweiter Platz: eigener Speicher, eigene Identität. Dieselbe Datei geht nicht zweimal auf.
+        assert_eq!(call(json!({ "cmd": "view", "slot": "vault" }))["error"], "state");
+        assert_eq!(call(json!({ "cmd": "open", "slot": "vault", "path": path, "key": key, "platform": "android" }))["error"], "state");
+        let path2 = format!("{path}.vault");
+        let v2 = call(json!({ "cmd": "open", "slot": "vault", "path": path2, "key": key, "platform": "android" }));
+        assert_ne!(v2["ok"]["device_id"], v["ok"]["device_id"]);
+        assert_eq!(v2["ok"]["identity_key"].as_str().unwrap().len(), 44);
+        assert!(v2["ok"]["circle"].is_null());
+        assert_eq!(call(json!({ "cmd": "open", "slot": "../x", "path": path2, "key": key, "platform": "android" }))["error"], "invalid_format");
+        assert!(call(json!({ "cmd": "wipe", "slot": "vault" }))["error"].is_null());
         assert!(call(json!({ "cmd": "wipe" }))["error"].is_null());
         assert!(!std::path::Path::new(path).exists());
     }

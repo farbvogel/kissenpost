@@ -29,6 +29,9 @@ class AppState extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
+  /// Meldet eine Änderung, die nicht aus der eigenen Sicht stammt (z. B. aus dem Bereich der Vertrauten).
+  void touch() => notifyListeners();
+
   void setOffline(bool value) {
     if (offline != value) {
       offline = value;
@@ -157,8 +160,74 @@ class AppState extends ChangeNotifier {
 
   String nameOf(String? device) {
     if (device == null) return 'Jemand';
-    if (device == deviceId) return 'Du';
-    return (item('members', device)?['name'] as String?) ?? 'Jemand';
+    if (isMe(device)) return 'Du';
+    final direct = item('members', device)?['name'] as String?;
+    if (direct != null) return direct;
+    // Im Bereich der Vertrauten hat jede Person ein zweites Gerät
+    for (final m in coll('members').values) {
+      if (m is Map<String, dynamic> && m['vault_dev'] == device) return (m['name'] as String?) ?? 'Jemand';
+    }
+    return 'Jemand';
+  }
+
+  bool isMe(String? device) => device != null && (device == deviceId || device == vault?.deviceId);
+
+  // ---------- Bereich für Vertraute ----------
+
+  /// Zweiter, getrennt verschlüsselter Speicher: Medikamente, Fragen an die Ärztin, Fristen.
+  /// Nur die gepflegte Person und von ihr gewählte Vertraute haben die Schlüssel dazu.
+  AppState? vault;
+
+  static const vaultCollections = ['meds', 'medlog', 'questions', 'deadlines'];
+
+  /// Gerät, dem der Bereich gehört (die gepflegte Person).
+  String? get vaultOwner => item('circle', 'vault')?['owner'] as String?;
+
+  bool get ownsVault => vault != null && vaultOwner == deviceId;
+
+  /// Ob dieses Gerät den Bereich lesen kann und er wirklich der gepflegten Person gehört.
+  bool get vaultReady {
+    final v = vault;
+    final owner = vaultOwner;
+    if (v == null || owner == null || !v.inCircle || v.removed || v.circle?['fresh'] == true) return false;
+    if (owner == deviceId) return v.isAdmin;
+    if (local['vault_owner'] != owner) return false;
+    final ownerDevice = item('members', owner)?['vault_dev'];
+    return ownerDevice is String && v.admins.contains(ownerDevice);
+  }
+
+  /// Sammlungen aus dem Bereich. Ohne Zugang leer.
+  List<MapEntry<String, Map<String, dynamic>>> vItems(String collection) => vaultReady ? vault!.items(collection) : const [];
+
+  Map<String, dynamic>? vItem(String collection, String id) => vaultReady ? vault!.item(collection, id) : null;
+
+  void vSubmit(List<Map<String, Object?>> ops) {
+    if (!vaultReady) throw const CoreException('forbidden');
+    vault!.submit(ops);
+    notifyListeners();
+  }
+
+  /// Geräte (im Pflegekreis), denen die gepflegte Person den Bereich geöffnet hat.
+  /// Die Liste liegt nur auf ihrem Gerät. Niemand sonst kann sie ändern.
+  List<String> get trustedDevices => ownsVault ? ((vault!.local['trusted'] as List?) ?? const []).cast<String>() : const [];
+
+  void setTrusted(String device, bool on) {
+    if (!ownsVault) throw const CoreException('forbidden');
+    final list = trustedDevices.where((d) => d != device).toList();
+    if (on) list.add(device);
+    vault!.setLocal('trusted', list);
+    notifyListeners();
+  }
+
+  /// Löscht den Bereich von diesem Gerät.
+  void wipeVault() {
+    final v = vault;
+    vault = null;
+    try {
+      v?.core.call({'cmd': 'wipe'});
+    } on CoreException {
+      // schon weg
+    }
   }
 
   // ---------- Status ----------

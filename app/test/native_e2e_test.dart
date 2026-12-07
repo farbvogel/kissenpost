@@ -13,7 +13,56 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kissenpost/app/app_state.dart';
 import 'package:kissenpost/app/sync.dart';
+import 'package:kissenpost/app/vault.dart';
 import 'package:kissenpost_core/kissenpost_core.dart';
+
+/// Ein Handy mit beiden Speichern (Pflegekreis und Bereich der Vertrauten), jeder auf eigenem Platz im Kern.
+class Phone {
+  Phone(Core core, String dir, String name, String relay) {
+    final key = core.call({'cmd': 'new_key'})! as String;
+    final main = SlotCore(core, name);
+    main.call({'cmd': 'open', 'path': '$dir/$name.kps', 'key': key, 'platform': 'android'});
+    main.call({'cmd': 'set_relay', 'url': relay});
+    state = AppState(main);
+    sync = SyncService(state);
+    final vault = SlotCore(core, '${name}v');
+    final file = File('$dir/${name}_vault.kps');
+    service = VaultService(state, ({required bool create}) {
+      try {
+        vault.call({'cmd': 'view'});
+        return vault;
+      } on CoreException {
+        if (!create && !file.existsSync()) return null;
+      }
+      vault.call({'cmd': 'open', 'path': file.path, 'key': key, 'platform': 'android'});
+      return vault;
+    });
+    service.onChange = (v) => vaultSync = v == null ? null : SyncService(v);
+    slots = [main, vault];
+  }
+
+  late final AppState state;
+  late final SyncService sync;
+  late final VaultService service;
+  late final List<SlotCore> slots;
+  SyncService? vaultSync;
+
+  Future<void> round() async {
+    await sync.sync();
+    await vaultSync?.sync();
+    await sync.sync();
+  }
+
+  void close() {
+    for (final s in slots) {
+      try {
+        s.call({'cmd': 'close'});
+      } on CoreException {
+        // war nicht offen
+      }
+    }
+  }
+}
 
 class Device {
   Device(this.path, this.key);
@@ -137,4 +186,88 @@ void main() {
     await use(ben);
     expect(state.removed, isTrue);
   }, skip: skip, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('Bereich für Vertraute: nur wer vertraut ist, liest Medikamente', () async {
+    HttpOverrides.global = null;
+    final core = NativeCore.open(lib);
+    final dir = Directory.systemTemp.createTempSync('kp-vault');
+    final mia = Phone(core, dir.path, 'mia', relay!);
+    final ben = Phone(core, dir.path, 'ben', relay);
+    final cem = Phone(core, dir.path, 'cem', relay);
+    addTearDown(() {
+      for (final p in [mia, ben, cem]) {
+        p.close();
+      }
+      dir.deleteSync(recursive: true);
+    });
+
+    mia.state.run({'cmd': 'create_circle', 'circle': 'Mias Kreis', 'name': 'Mia'});
+    await mia.round();
+    expect(mia.state.vaultOwner, mia.state.deviceId, reason: 'die gepflegte Person legt den Bereich an');
+    expect(mia.state.vaultReady, isTrue);
+    mia.state.vSubmit([
+      {'k': 'put', 'c': 'meds', 'i': 'm1', 'v': {'name': 'Magnesium', 'times': ['08:00']}},
+    ]);
+
+    // Ben und Cem treten dem Pflegekreis bei (QR-Link, keine Nummer von Hand)
+    for (final (phone, name) in [(ben, 'Ben'), (cem, 'Cem')]) {
+      final invite = mia.state.run({'cmd': 'invite_new', 'role': 'carer'})! as Map<String, dynamic>;
+      await mia.round();
+      phone.state.run({'cmd': 'join_begin', 'code': invite['link'], 'name': name});
+      await phone.round();
+      await mia.round();
+      await phone.round();
+      await mia.round();
+      final ready = mia.state.invites.single;
+      expect(ready['state'], 'ready');
+      expect(ready['qr_verified'], isTrue);
+      mia.state.run({'cmd': 'invite_admit', 'id': ready['id']});
+      await mia.round();
+      await phone.round();
+      await phone.round();
+      expect(phone.state.inCircle, isTrue);
+    }
+    expect(ben.state.vault, isNull);
+    expect(ben.state.vaultReady, isFalse);
+
+    // Mia vertraut Ben. Der Rest läuft von selbst.
+    mia.state.setTrusted(ben.state.deviceId, true);
+    for (var i = 0; i < 12 && !ben.state.vaultReady; i++) {
+      await mia.round();
+      await ben.round();
+      await cem.round();
+    }
+    expect(ben.state.vaultReady, isTrue);
+    expect(ben.state.vItems('meds').single.value['name'], 'Magnesium');
+    expect(ben.state.nameOf(ben.state.vItems('meds').single.value['_cby'] as String?), 'Mia');
+    expect(ben.state.items('meds'), isEmpty, reason: 'im Pflegekreis steht davon nichts');
+    expect(cem.state.vault, isNull, reason: 'Cem hat nicht einmal einen Speicher dafür');
+    expect(cem.state.vItems('meds'), isEmpty);
+    expect(mia.state.vault!.devices, hasLength(2));
+    expect(mia.state.coll('vaultinv'), isEmpty, reason: 'Einladung ist verbraucht');
+
+    // Ben trägt ein, Mia sieht es
+    ben.state.vSubmit([
+      {'k': 'put', 'c': 'questions', 'i': 'q1', 'v': {'text': 'Dosis anpassen?'}},
+    ]);
+    await ben.round();
+    await mia.round();
+    expect(mia.state.vItems('questions').single.value['text'], 'Dosis anpassen?');
+    expect(mia.state.nameOf(mia.state.vItems('questions').single.value['_cby'] as String?), 'Ben');
+
+    // Vertrauen zurücknehmen: Ben verliert den Zugang und sieht Neues nicht mehr
+    mia.state.setTrusted(ben.state.deviceId, false);
+    await mia.round();
+    mia.state.vSubmit([
+      {'k': 'put', 'c': 'meds', 'i': 'm2', 'v': {'name': 'Neu', 'times': ['09:00']}},
+    ]);
+    for (var i = 0; i < 6 && ben.state.vault?.inCircle == true; i++) {
+      await mia.round();
+      await ben.round();
+    }
+    expect(mia.state.vault!.devices, hasLength(1));
+    expect(ben.state.vaultReady, isFalse);
+    expect(ben.state.vItems('meds'), isEmpty);
+    expect(ben.state.vault?.inCircle ?? false, isFalse);
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 4)));
 }

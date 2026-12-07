@@ -69,7 +69,7 @@ final planSpec = ListSpec(
 final deadlinesSpec = ListSpec(
   title: 'Fristen',
   icon: Icons.hourglass_bottom_outlined,
-  store: const CircleStore('deadlines', notify: true),
+  store: const CircleStore('deadlines', vault: true),
   addLabel: 'Frist eintragen',
   empty: 'Keine Fristen. Hier stehen Anträge, Widersprüche und Rezepte, die rechtzeitig erledigt sein müssen.',
   fields: const [
@@ -82,7 +82,7 @@ final deadlinesSpec = ListSpec(
     final d = parseDate(i['date']);
     final now = DateTime.now();
     final days = d == null ? null : DateTime(d.year, d.month, d.day).difference(DateTime(now.year, now.month, now.day)).inDays;
-    final taken = i['taken'] == true ? (i['taken_by'] == s.deviceId ? 'Du kümmerst dich' : '${s.nameOf(i['taken_by'] as String?)} kümmert sich') : '';
+    final taken = i['taken'] == true ? (s.isMe(i['taken_by'] as String?) ? 'Du kümmerst dich' : '${s.nameOf(i['taken_by'] as String?)} kümmert sich') : '';
     return [
       'Frist: ${dateText(i['date'])}',
       if (days != null && i['done'] != true) days < 0 ? 'überfällig' : (days > 1 ? 'noch $days Tage' : ''),
@@ -95,7 +95,7 @@ final deadlinesSpec = ListSpec(
   extra: (context, s, id, item) => [
     if (item['taken'] != true)
       OutlinedButton(
-        onPressed: () => s.submit([
+        onPressed: () => s.vSubmit([
           {'k': 'claim', 'c': 'deadlines', 'i': id, 'v': {'k': 'taken', 'v': true}},
         ]),
         child: const Text('Übernehme ich'),
@@ -117,7 +117,7 @@ final handoverSpec = ListSpec(
 final questionsSpec = ListSpec(
   title: 'Fragen an die Ärztin',
   icon: Icons.contact_support_outlined,
-  store: const CircleStore('questions'),
+  store: const CircleStore('questions', vault: true),
   addLabel: 'Frage notieren',
   empty: 'Noch keine Fragen. Notiere hier, was du beim nächsten Termin fragen willst.',
   fields: const [FieldSpec('text', 'Frage', FieldKind.multi, required: true)],
@@ -182,7 +182,7 @@ final shopSpec = ListSpec(
 final medsSpec = ListSpec(
   title: 'Medikamente',
   icon: Icons.medication_outlined,
-  store: const CircleStore('meds'),
+  store: const CircleStore('meds', vault: true),
   addLabel: 'Medikament eintragen',
   empty: 'Noch keine Medikamente eingetragen.',
   note: 'Kissenpost erinnert und dokumentiert nur. Dosis und Zeiten legt deine Ärztin oder dein Arzt fest.',
@@ -289,6 +289,8 @@ class DailyPage extends StatelessWidget {
     final c = context.kp;
     final today = dateKey(DateTime.now());
     int openCount(String coll) => s.items(coll).where((e) => e.value['done'] != true).length;
+    int vaultCount(String coll) => s.vItems(coll).where((e) => e.value['done'] != true).length;
+    final vault = s.vaultReady;
     final eventsToday = s.items('events').where((e) => e.value['date'] == today && e.value['done'] != true).length;
     final due = medsDue(s).length;
     final planToday = s.items('plan').where((e) => e.value['date'] == today).length;
@@ -309,10 +311,10 @@ class DailyPage extends StatelessWidget {
         tile(eventsSpec, eventsToday == 0 ? 'Heute nichts' : '$eventsToday heute'),
         tile(tasksSpec, '${openCount('tasks')} offen'),
         tile(shopSpec, '${openCount('shop')} auf der Liste'),
-        tile(medsSpec, due == 0 ? 'Nichts fällig' : '$due fällig'),
+        if (vault) tile(medsSpec, due == 0 ? 'Nichts fällig' : '$due fällig'),
         tile(handoverSpec, lastHandover),
-        tile(deadlinesSpec, '${openCount('deadlines')} offen'),
-        tile(questionsSpec, '${openCount('questions')} offen'),
+        if (vault) tile(deadlinesSpec, '${vaultCount('deadlines')} offen'),
+        if (vault) tile(questionsSpec, '${vaultCount('questions')} offen'),
         _HubTile(
           icon: Icons.door_front_door_outlined,
           title: 'Besuchsregeln',
@@ -337,7 +339,10 @@ class DailyPage extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Alles hier außer Tagebuch, privaten Notizen und Arztbericht sehen alle Mitglieder des Kreises. Verschlüsselt, der Server liest nichts mit.',
+              vault
+                  ? 'Medikamente, Fristen und Fragen an die Ärztin sehen nur ${s.role == Role.patient ? 'du und deine Vertrauten' : 'Vertraute'}. '
+                      'Tagebuch und private Notizen bleiben auf diesem Gerät. Alles andere sehen alle im Kreis. Verschlüsselt, der Server liest nichts mit.'
+                  : 'Alles hier außer privaten Notizen sehen alle Mitglieder des Kreises. Verschlüsselt, der Server liest nichts mit.',
               style: TextStyle(fontSize: 15, color: c.ink2, height: 1.3),
             ),
           ),

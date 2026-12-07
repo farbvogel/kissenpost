@@ -510,3 +510,97 @@ fn app_sperre_mit_wartezeit() {
     assert!(e.view()["lock"].is_null());
     let _ = std::fs::remove_file(&path);
 }
+
+/// Getrennter Bereich für Vertraute: eigene Gruppe, eigene Schlüssel. Wer nicht dazugehört,
+/// bekommt die Inhalte nie, auch nicht als Mitglied des Pflegekreises.
+#[test]
+fn bereich_fuer_vertraute() {
+    let Ok(base) = std::env::var("RELAY_URL") else {
+        eprintln!("RELAY_URL nicht gesetzt: Test übersprungen");
+        return;
+    };
+    let mut a = Dev::new(&base, "ios");
+    a.e.create_circle("Kreis", "Mara").unwrap();
+    a.pump();
+    let mut b = Dev::new(&base, "android");
+    let mut c = Dev::new(&base, "android");
+    join(&mut a, &mut b, "Anna", true);
+    join(&mut a, &mut c, "Ben", false);
+
+    // Zweiter Speicher je Person
+    let mut av = Dev::new(&base, "ios");
+    av.e.create_circle("Vertraute", "Mara").unwrap();
+    av.pump();
+    let mut bv = Dev::new(&base, "android");
+    let mut cv = Dev::new(&base, "android");
+    let key_of = |d: &Dev| d.e.view()["identity_key"].as_str().unwrap().to_string();
+
+    // Anna nennt ihr Gerät selbst, die Verwaltung erklärt sie für vertraut
+    let (b_id, c_id) = (b.e.device_id().to_string(), c.e.device_id().to_string());
+    b.e.submit(vec![Op::patch("members", &b_id, json!({ "vault_dev": bv.e.device_id(), "vault_key": key_of(&bv) }), 0)], false, false).unwrap();
+    b.pump();
+    a.sync();
+    a.e.submit(vec![Op::patch("members", &b_id, json!({ "trusted": true }), 0)], false, false).unwrap();
+    a.pump();
+    // Ben erklärt sich selbst für vertraut und legt eine Einladung ab: beides wirkungslos
+    c.e.submit(vec![Op::patch("members", &c_id, json!({ "trusted": true }), 0)], false, false).unwrap();
+    c.e.submit(vec![Op::put("vaultinv", &b_id, json!({ "link": "kissenpost://falsch" }), 0)], false, false).unwrap();
+    c.pump();
+    a.sync();
+    assert!(a.data("members", &c_id)["trusted"].is_null());
+    assert!(a.data("vaultinv", &b_id).is_null());
+
+    // Einladung in den Bereich, abgelegt im Pflegekreis
+    let inv = av.e.invite_new("carer").unwrap();
+    av.pump();
+    a.e.submit(vec![Op::put("vaultinv", &b_id, json!({ "link": inv["link"] }), 0)], false, false).unwrap();
+    a.pump();
+    b.sync();
+    let link = b.data("vaultinv", &b_id)["link"].as_str().unwrap().to_string();
+
+    // Ben liest im Pflegekreis mit und versucht es mit dem Link selbst
+    cv.e.join_begin(&link, "Anna").unwrap();
+    cv.pump();
+    av.sync();
+    cv.sync();
+    av.sync();
+    let m = a.data("members", &b_id);
+    let id = av.e.view()["invites"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(av.e.view()["invites"][0]["state"], "ready");
+    let r = av.e.invite_admit_bound(&id, m["vault_dev"].as_str().unwrap(), m["vault_key"].as_str().unwrap());
+    assert!(matches!(r, Err(CoreError::Forbidden)), "fremdes Gerät wird nicht zugelassen");
+    av.e.invite_cancel(&id).unwrap();
+    av.pump();
+
+    // Neue Einladung, diesmal kommt Anna
+    let inv = av.e.invite_new("carer").unwrap();
+    av.pump();
+    bv.e.join_begin(inv["link"].as_str().unwrap(), "Anna").unwrap();
+    bv.pump();
+    av.sync();
+    bv.sync();
+    av.sync();
+    let id = av.e.view()["invites"][0]["id"].as_str().unwrap().to_string();
+    av.e.invite_admit_bound(&id, m["vault_dev"].as_str().unwrap(), m["vault_key"].as_str().unwrap()).unwrap();
+    av.pump();
+    bv.sync();
+    bv.sync();
+    assert_eq!(bv.e.view()["circle"]["fresh"], false);
+
+    av.e.submit(vec![Op::put("meds", "m1", json!({ "name": "Beispielmittel" }), 0)], false, false).unwrap();
+    av.pump();
+    bv.sync();
+    assert_eq!(bv.data("meds", "m1")["name"], "Beispielmittel");
+    assert!(b.data("meds", "m1").is_null(), "der Pflegekreis sieht nichts davon");
+    assert!(c.data("meds", "m1").is_null());
+
+    // Vertrauen entziehen: Anna ist draußen und liest nichts Neues mehr
+    let bv_id = bv.e.device_id().to_string();
+    av.e.remove_member(&bv_id).unwrap();
+    av.pump();
+    av.e.submit(vec![Op::put("meds", "m2", json!({ "name": "Später" }), 0)], false, false).unwrap();
+    av.pump();
+    bv.sync();
+    assert!(bv.data("meds", "m2").is_null());
+    assert_eq!(bv.e.view()["circle"]["removed"], true);
+}

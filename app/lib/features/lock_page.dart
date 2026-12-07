@@ -181,7 +181,8 @@ class _LockPageState extends State<LockPage> {
                     );
                     if (!ok) return;
                     try {
-                      s.core.call({'cmd': 'wipe'});
+                      s.wipeVault();
+                    s.core.call({'cmd': 'wipe'});
                       await KpPlatform.deleteKey();
                     } on Exception {
                       // Beim nächsten Start wird neu geprüft

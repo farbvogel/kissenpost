@@ -195,8 +195,22 @@ Weiterhin gilt: Vor echter Nutzung mit Gesundheitsdaten externer Pen-Test und Kr
 |---|---|---|---|---|
 | 70 | Hoch | Lieferkette | `serde_json` 1.0.156: RUSTSEC-2026-0649 und -0650 (Stapelüberlauf beim Lesen fremder JSON-Daten), betrifft Kern und Relay | 1.0.157 in beiden |
 | 71 | Mittel | Privatsphäre | Solange es nur eine Gruppe je Kreis gibt, kann das Tagebuch nicht kryptografisch vor Pflegenden verborgen werden | Tagebuch, private Notizen und Arztbericht liegen nur auf dem eigenen Gerät (verschlüsselt, nie gesendet). Test: Eintragen erzeugt keine Nachricht an den Kreis |
-| 72 | Mittel | Privatsphäre | Medikamente sollten laut Konzept nur Vertraute sehen (Gruppe `full`) | Offen: derzeit sehen alle Mitglieder des Kreises die Medikamente. Steht so in der App |
+| 72 | Mittel | Privatsphäre | Medikamente sollten laut Konzept nur Vertraute sehen (Gruppe `full`) | Geschlossen in Runde 10 (Bereich für Vertraute) |
 | 73 | Mittel | Verfügbarkeit | Verlust des Geräts der gepflegten Person zerstörte den Kreis | Mitverwaltung (`grant_admin`): nur durch die Verwaltung, erst beim Relay, dann als Änderung im Kreis. Test `mitverwaltung_rettet_den_kreis`. Risiko: Mitverwaltende können auch die gepflegte Person entfernen. Rückfrage in der App nennt das |
 | 74 | Mittel | App-Sperre | PIN-Sperre ist eine Bildschirmsperre, keine zweite Verschlüsselung: Der Speicherschlüssel liegt weiter im Schlüsselspeicher des Geräts | PIN als Argon2id-Hash im verschlüsselten Speicher, Wartezeiten ab 5 Fehlversuchen (übersteht Neustart), Sperren beim Verlassen der App. Offen: PIN in die Schlüsselableitung einbeziehen, Biometrie, Screenshot-Schutz |
 | 75 | Niedrig | Notruf | Notruf vom Sperrbildschirm ohne PIN | Wie vorgeschrieben mit 5 Sekunden Countdown und Abbrechen, nur für die gepflegte Person. Eingehende Notrufe sind auch gesperrt sichtbar und lassen sich bestätigen |
 | 76 | Niedrig | Notruf | Notruf-Hinweis fehlte auf Unterseiten | Steht jetzt auf jeder Seite oben (`SosBanners` in `KpPage`) |
+
+
+## Zehnte Runde (07.12.2026): Bereich für Vertraute
+
+Medikamente, Einnahmeprotokoll, Fragen an die Ärztin und Fristen liegen jetzt in einer zweiten MLS-Gruppe mit eigener Identität und eigenen Schlüsseln (zweite Speicherdatei `kissenpost_vault.kps`, Platz `vault` im Kern). Damit ist Befund 72 geschlossen: Wer nicht vertraut ist, besitzt keine Schlüssel für diese Inhalte.
+
+| # | Schwere | Bereich | Befund / Entscheidung | Lösung |
+|---|---|---|---|---|
+| 77 | Hoch | Zugang | Die Einladung in den Bereich läuft durch den Pflegekreis. Jedes Mitglied dort könnte den Link lesen und selbst benutzen | Der Kern lässt ohne Vergleich von Hand nur zu, wenn die Anfrage das Geheimnis aus dem Link kennt und Gerät und Schlüssel genau denen entsprechen, die die vertraute Person in ihrem eigenen Mitgliedseintrag genannt hat (`invite_admit_bound`). Diese Felder (`vault_dev`, `vault_key`) kann nur die Person selbst setzen, auch die Verwaltung nicht. Test `bereich_fuer_vertraute` |
+| 78 | Hoch | Zugang | Mitverwaltende dürfen Mitgliedseinträge ändern. Ein Feld „vertraut“ im Kreis hätte ihnen den Bereich geöffnet | Entschieden wird allein mit einer Liste auf dem Gerät der gepflegten Person (verschlüsselt, nie gesendet). Das Feld im Kreis dient nur der Anzeige |
+| 79 | Mittel | Echtheit | Mitverwaltende könnten eine Einladung in einen nachgebauten Bereich ablegen | Einladungen (`vaultinv`) schreibt nur die Verwaltung. Das Gerät merkt sich beim ersten Mal, wem der Bereich gehört, und nutzt ihn nur, wenn das vom Besitzer selbst genannte Gerät den Bereich verwaltet. Restrisiko: Mitverwaltende können vor dem ersten Beitritt einer neuen Vertrauten umleiten. Sie sähen dann nur, was diese Person neu einträgt, nie die echten Inhalte |
+| 80 | Mittel | Entzug | Vertrauen zurücknehmen oder Mitglied entfernen | Das Gerät fliegt aus der Gruppe, der Bereich bekommt sofort neue Schlüssel, das entfernte Gerät löscht seinen Stand. Wer den Pflegekreis verlässt oder entfernt wird, verliert auch den zweiten Speicher |
+| 81 | Niedrig | Kern | Mehrere Speicher gleichzeitig offen | Plätze mit festem Namensmuster. Dieselbe Datei lässt sich nicht zweimal öffnen |
+| 82 | Niedrig | Mitteilungen | Das zweite Gerät hat kein Push-Token | Änderungen im Bereich wecken niemanden. Sie erscheinen beim nächsten Öffnen. Erinnerungen an Medikamente rechnet das Gerät selbst |

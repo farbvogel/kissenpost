@@ -34,7 +34,7 @@ String buildReport(AppState s, int days, {DateTime? now}) {
     ..writeln()
     ..writeln('Tage mit Verschlechterung nach Belastung (PEM): ${entries.where((e) => e.value['pem'] == true).length}')
     ..writeln('Crash-Tage: ${entries.where((e) => e.value['crash'] == true).length}');
-  final meds = s.items('meds');
+  final meds = s.vItems('meds');
   if (meds.isNotEmpty) {
     b
       ..writeln()

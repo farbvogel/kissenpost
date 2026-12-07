@@ -140,8 +140,9 @@ class _MemberTile extends StatelessWidget {
     final member = s.item('members', device);
     final name = (member?['name'] as String?) ?? 'Neues Mitglied';
     final coAdmin = s.admins.contains(device);
-    final role = '${roleNames[member?['role']] ?? 'Mitglied'}${coAdmin ? ', verwaltet den Kreis' : ''}';
     final me = device == s.deviceId;
+    final trusted = s.ownsVault ? s.trustedDevices.contains(device) : member?['trusted'] == true;
+    final role = '${roleNames[member?['role']] ?? 'Mitglied'}${coAdmin ? ', verwaltet den Kreis' : ''}${trusted ? ', vertraut' : ''}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -158,6 +159,30 @@ class _MemberTile extends StatelessWidget {
               Text(role, style: TextStyle(fontSize: 16, color: c.ink2)),
             ]),
           ),
+          if (s.ownsVault && !me && member != null)
+            IconButton(
+              tooltip: trusted ? '$name ist vertraut. Tippen zum Zurücknehmen' : '$name als vertraute Person wählen',
+              constraints: const BoxConstraints(minWidth: kpMinTouch, minHeight: kpMinTouch),
+              icon: Icon(trusted ? Icons.verified_user : Icons.shield_outlined),
+              onPressed: () async {
+                final ok = await confirm(
+                  context,
+                  title: trusted ? '$name nicht mehr vertrauen?' : '$name vertrauen?',
+                  text: trusted
+                      ? '$name sieht dann keine Medikamente, Fristen und Fragen an die Ärztin mehr. '
+                          'Der Bereich bekommt sofort einen neuen Schlüssel.'
+                      : '$name sieht dann auch deine Medikamente, Fristen und Fragen an die Ärztin und kann sie mit pflegen. '
+                          'Alle anderen im Kreis sehen davon nichts. Du kannst das jederzeit zurücknehmen.',
+                  action: trusted ? 'Zurücknehmen' : 'Vertrauen',
+                );
+                if (!ok) return;
+                try {
+                  s.setTrusted(device, !trusted);
+                } on CoreException catch (e) {
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorText(e.code))));
+                }
+              },
+            ),
           if (s.isAdmin && !me && !coAdmin && member != null)
             IconButton(
               tooltip: '$name mitverwalten lassen',

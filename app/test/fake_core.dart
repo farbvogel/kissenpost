@@ -1,4 +1,8 @@
+import 'package:kissenpost/main.dart' show VaultOpener;
 import 'package:kissenpost_core/kissenpost_core.dart';
+
+/// Zweiter Speicher für den Bereich der Vertrauten, im Arbeitsspeicher.
+VaultOpener fakeVault(FakeCore vault) => ({required bool create}) => create || vault.data != null ? vault : null;
 
 /// Kern-Attrappe für Oberflächen-Tests: hält die Sicht im Speicher und wendet Änderungen
 /// vereinfacht an. Die echten Regeln (Verschlüsselung, Rechte, Reihenfolge) prüft `core/`.
@@ -69,6 +73,7 @@ class FakeCore implements Core {
       case 'view':
         return <String, dynamic>{
           'device_id': me,
+          'identity_key': 'key-$me',
           'relay': relay,
           'registered': true,
           'local': Map<String, dynamic>.of(local),
@@ -116,7 +121,7 @@ class FakeCore implements Core {
         return null;
       case 'invite_new':
         if (!admin) throw const CoreException('forbidden');
-        invites.add({'id': 'inv${invites.length}', 'code': 'KP-7K4Q-92XM', 'role': cmd['role'], 'state': 'open', 'posted': true, 'expires_at': 0});
+        invites.add({'id': 'inv${_clock++}', 'code': 'KP-7K4Q-92XM', 'role': cmd['role'], 'link': 'kissenpost://join#${invites.length}', 'state': 'open', 'posted': true, 'expires_at': 0});
         return invites.last;
       case 'invite_cancel':
         invites.removeWhere((i) => i['id'] == cmd['id']);
@@ -135,7 +140,17 @@ class FakeCore implements Core {
         coAdmins.add(cmd['device_id']! as String);
         return null;
       case 'invite_admit':
-        invites.firstWhere((i) => i['id'] == cmd['id'])['state'] = 'admitting';
+        final invite = invites.firstWhere((i) => i['id'] == cmd['id']);
+        if (cmd['expect_device'] != null && (invite['device_id'] != cmd['expect_device'] || invite['key'] != cmd['expect_key'])) {
+          throw const CoreException('forbidden');
+        }
+        invite['state'] = 'admitting';
+        return null;
+      case 'remove_member':
+        devices.remove(cmd['device_id']);
+        return null;
+      case 'wipe':
+        data = null;
         return null;
       default:
         return null;

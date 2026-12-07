@@ -130,6 +130,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   );
                   if (!ok) return;
                   try {
+                    s.wipeVault();
                     s.core.call({'cmd': 'wipe'});
                     await KpPlatform.deleteKey();
                   } on Exception {

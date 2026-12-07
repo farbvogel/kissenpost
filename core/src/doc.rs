@@ -10,9 +10,11 @@ use std::collections::{BTreeMap, VecDeque};
 
 const SEEN_MAX: usize = 4000;
 /// Sammlungen, die nur die Verwaltung des Kreises ändern darf.
-const ADMIN_ONLY: &[&str] = &["circle"];
+const ADMIN_ONLY: &[&str] = &["circle", "vaultinv"];
 /// Felder im eigenen Mitglieds-Eintrag, die nur die Verwaltung setzen darf.
-const MEMBER_ADMIN_FIELDS: &[&str] = &["role"];
+const MEMBER_ADMIN_FIELDS: &[&str] = &["role", "trusted"];
+/// Felder, die nur die Person selbst setzt (ihr Gerät im Bereich der Vertrauten). Auch die Verwaltung nicht.
+const MEMBER_SELF_FIELDS: &[&str] = &["vault_dev", "vault_key"];
 /// Höchstzahl an Einträgen je Sammlung, bevor die ältesten weichen (Schutz vor vollem Speicher).
 const CAPS: &[(&str, usize)] = &[("chat", 500), ("sos", 100), ("requests", 300)];
 const DEFAULT_CAP: usize = 2000;
@@ -127,12 +129,22 @@ impl Doc {
                 let mut m = obj.clone();
                 m.retain(|k, _| !k.starts_with('_'));
                 let old = coll.get(&op.i).and_then(|v| v.as_object());
-                if strip {
-                    for f in MEMBER_ADMIN_FIELDS {
-                        m.remove(*f);
-                        if let Some(v) = old.and_then(|o| o.get(*f)) {
-                            m.insert((*f).into(), v.clone());
-                        }
+                let protected: Vec<&str> = if op.c != "members" {
+                    Vec::new()
+                } else {
+                    let mut p = Vec::new();
+                    if strip {
+                        p.extend_from_slice(MEMBER_ADMIN_FIELDS);
+                    }
+                    if op.i != by {
+                        p.extend_from_slice(MEMBER_SELF_FIELDS);
+                    }
+                    p
+                };
+                for f in protected {
+                    m.remove(f);
+                    if let Some(v) = old.and_then(|o| o.get(f)) {
+                        m.insert(f.into(), v.clone());
                     }
                 }
                 // Wer den Eintrag angelegt hat und wann, bleibt erhalten
@@ -152,6 +164,9 @@ impl Doc {
                 let Some(m) = entry.as_object_mut() else { return false };
                 for (k, v) in obj {
                     if k.starts_with('_') || (strip && MEMBER_ADMIN_FIELDS.contains(&k.as_str())) {
+                        continue;
+                    }
+                    if op.c == "members" && op.i != by && MEMBER_SELF_FIELDS.contains(&k.as_str()) {
                         continue;
                     }
                     if v.is_null() {
@@ -309,6 +324,21 @@ mod tests {
         // Anna verwaltet jetzt mit
         assert!(d.apply(&grant("ben"), "anna", 8));
         assert!(d.apply(&Op::put("circle", "info", json!({ "name": "Neu" }), 9), "anna", 9));
+    }
+
+    #[test]
+    fn vertrauen_vergibt_die_verwaltung_das_geraet_nennt_nur_die_person_selbst() {
+        let mut d = doc();
+        d.apply(&Op::put("members", "anna", json!({ "name": "Anna", "role": "carer" }), 1), "admin", 1);
+        assert!(d.apply(&Op::patch("members", "anna", json!({ "trusted": true, "vault_dev": "x", "vault_key": "k" }), 2), "anna", 2));
+        let m = d.get("members", "anna").unwrap();
+        assert!(m.get("trusted").is_none(), "niemand erklärt sich selbst für vertraut");
+        assert_eq!(m["vault_dev"], "x");
+        // Die Verwaltung setzt das Vertrauen, kann aber kein fremdes Gerät unterschieben
+        d.apply(&Op::patch("members", "anna", json!({ "trusted": true, "vault_dev": "boese", "vault_key": "boese" }), 3), "admin", 3);
+        d.apply(&Op::put("members", "anna", json!({ "name": "Anna", "role": "carer", "trusted": true, "vault_dev": "boese2" }), 4), "admin", 4);
+        let m = d.get("members", "anna").unwrap();
+        assert_eq!((m["trusted"].as_bool(), m["vault_dev"].as_str(), m["vault_key"].as_str()), (Some(true), Some("x"), Some("k")));
     }
 
     #[test]

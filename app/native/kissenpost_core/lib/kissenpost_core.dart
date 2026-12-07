@@ -26,6 +26,18 @@ abstract class Core {
   Object? call(Map<String, Object?> cmd);
 }
 
+/// Ein weiterer Speicher im selben Kern, z. B. der getrennte Bereich für Vertraute.
+/// Jeder Platz hat eine eigene Datei, eine eigene Identität und eine eigene Gruppe.
+class SlotCore implements Core {
+  const SlotCore(this.inner, this.slot);
+
+  final Core inner;
+  final String slot;
+
+  @override
+  Object? call(Map<String, Object?> cmd) => inner.call({...cmd, 'slot': slot});
+}
+
 typedef _AllocC = Pointer<Uint8> Function(IntPtr);
 typedef _AllocD = Pointer<Uint8> Function(int);
 typedef _FreeC = Void Function(Pointer<Uint8>, IntPtr);

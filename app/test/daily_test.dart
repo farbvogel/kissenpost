@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kissenpost/app/app_state.dart';
+import 'package:kissenpost/app/vault.dart';
 import 'package:kissenpost/features/daily/daily_page.dart';
 import 'package:kissenpost/features/daily/meds.dart';
 import 'package:kissenpost/features/daily/report_page.dart';
@@ -15,7 +16,7 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final state = AppState(core);
-    await tester.pumpWidget(KissenpostApp(state: state, sync: false));
+    await tester.pumpWidget(KissenpostApp(state: state, sync: false, openVault: fakeVault(FakeCore(me: 'vault-me'))));
     await tester.pump();
     await tester.tap(find.text('Alltag'));
     await tester.pumpAndSettle();
@@ -100,21 +101,22 @@ void main() {
     await tester.enterText(find.byType(TextField).at(2), '0:00, 23.59');
     await tester.tap(find.text('Speichern'));
     await tester.pumpAndSettle();
-    final med = state.items('meds').single;
+    expect(state.items('meds'), isEmpty, reason: 'nicht im Pflegekreis, nur im Bereich der Vertrauten');
+    final med = state.vItems('meds').single;
     expect(med.value['times'], ['00:00', '23:59']);
     expect(dosesToday(state), hasLength(2));
     expect(medsDue(state).first.time, '00:00', reason: '00:00 ist immer schon fällig');
 
     await tester.tap(find.text('Genommen').first);
     await tester.pumpAndSettle();
-    final log = state.items('medlog').single;
+    final log = state.vItems('medlog').single;
     expect(log.key, '${med.key}_${dateKey(DateTime.now())}_0000');
     expect(find.textContaining('eingetragen von Du'), findsOneWidget);
     expect(medsDue(state).where((d) => d.time == '00:00'), isEmpty);
     // Zurücknehmen
     await tester.tap(find.byTooltip('Eintrag für Magnesium um 00:00 Uhr zurücknehmen'));
     await tester.pumpAndSettle();
-    expect(state.items('medlog'), isEmpty);
+    expect(state.vItems('medlog'), isEmpty);
   });
 
   testWidgets('Tagebuch bleibt auf dem Gerät, ein Eintrag je Tag', (tester) async {
@@ -157,6 +159,8 @@ void main() {
     };
     core.remote('dev-me', {'k': 'put', 'c': 'meds', 'i': 'm1', 'v': {'name': 'Magnesium', 'dose': '1 Tablette', 'times': ['08:00', '20:00']}});
     final state = AppState(core);
+    VaultService(state, fakeVault(FakeCore(me: 'vault-me')));
+    expect(state.items('meds'), isEmpty, reason: 'ist in den Bereich umgezogen');
     final text = buildReport(state, 14, now: DateTime(2026, 12, 7));
     expect(text, contains('Zeitraum: 24.11.2026 bis 07.12.2026 (14 Tage)'));
     expect(text, contains('Einträge: 2'));
@@ -193,7 +197,7 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final state = AppState(core);
-    await tester.pumpWidget(KissenpostApp(state: state, sync: false));
+    await tester.pumpWidget(KissenpostApp(state: state, sync: false, openVault: fakeVault(FakeCore(me: 'vault-me'))));
     await tester.pump();
     await tester.tap(find.text('Alltag'));
     await tester.pumpAndSettle();
@@ -241,7 +245,7 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final state = AppState(core);
-    await tester.pumpWidget(KissenpostApp(state: state, sync: false));
+    await tester.pumpWidget(KissenpostApp(state: state, sync: false, openVault: fakeVault(FakeCore(me: 'vault-me'))));
     await tester.pump();
     await tester.tap(find.text('An: Alle'));
     await tester.pumpAndSettle();

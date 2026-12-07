@@ -26,10 +26,10 @@ class Dose {
 List<Dose> dosesToday(AppState s) {
   final day = dateKey(DateTime.now());
   final out = <Dose>[];
-  for (final e in s.items('meds')) {
+  for (final e in s.vItems('meds')) {
     for (final t in ((e.value['times'] as List?) ?? const []).whereType<String>()) {
       final d = Dose(e.key, (e.value['name'] as String?) ?? '', e.value['dose'] as String?, t, null);
-      out.add(Dose(d.medId, d.name, d.dose, d.time, s.item('medlog', d.logId(day))));
+      out.add(Dose(d.medId, d.name, d.dose, d.time, s.vItem('medlog', d.logId(day))));
     }
   }
   out.sort((a, b) => a.time.compareTo(b.time));
@@ -90,7 +90,7 @@ class MedsToday extends StatelessWidget {
                             IconButton(
                               tooltip: 'Eintrag für ${d.name} um ${d.time} Uhr zurücknehmen',
                               constraints: const BoxConstraints(minWidth: kpMinTouch, minHeight: kpMinTouch),
-                              onPressed: () => s.submit([
+                              onPressed: () => s.vSubmit([
                                 {'k': 'del', 'c': 'medlog', 'i': d.logId(day)},
                               ]),
                               icon: const Icon(Icons.undo_outlined),
@@ -104,7 +104,7 @@ class MedsToday extends StatelessWidget {
                           ]),
                           const SizedBox(height: 8),
                           FilledButton(
-                            onPressed: () => s.submit([
+                            onPressed: () => s.vSubmit([
                               {'k': 'put', 'c': 'medlog', 'i': d.logId(day), 'v': {'med': d.medId, 'date': day, 'time': d.time}},
                             ]),
                             child: const Text('Genommen'),

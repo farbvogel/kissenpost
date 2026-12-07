@@ -17,30 +17,29 @@ abstract class Store {
 
 /// Eine Sammlung des Kreises. Alle Mitglieder sehen und ändern sie.
 class CircleStore extends Store {
-  const CircleStore(this.collection, {this.notify = false});
+  const CircleStore(this.collection, {this.notify = false, this.vault = false});
 
   final String collection;
+
+  /// Liegt im Bereich für Vertraute: nur die gepflegte Person und ihre Vertrauten haben die Schlüssel.
+  final bool vault;
 
   /// Ob neue Einträge die anderen per Mitteilung wecken.
   final bool notify;
 
   @override
-  List<Entry> items(AppState s) => s.items(collection);
+  List<Entry> items(AppState s) => vault ? s.vItems(collection) : s.items(collection);
+
+  void _send(AppState s, Map<String, Object?> op, {bool notify = false}) => vault ? s.vSubmit([op]) : s.submit([op], notify: notify);
 
   @override
-  void create(AppState s, String id, Map<String, Object?> values) => s.submit([
-        {'k': 'put', 'c': collection, 'i': id, 'v': values},
-      ], notify: notify);
+  void create(AppState s, String id, Map<String, Object?> values) => _send(s, {'k': 'put', 'c': collection, 'i': id, 'v': values}, notify: notify);
 
   @override
-  void update(AppState s, String id, Map<String, Object?> values) => s.submit([
-        {'k': 'patch', 'c': collection, 'i': id, 'v': values},
-      ]);
+  void update(AppState s, String id, Map<String, Object?> values) => _send(s, {'k': 'patch', 'c': collection, 'i': id, 'v': values});
 
   @override
-  void delete(AppState s, String id) => s.submit([
-        {'k': 'del', 'c': collection, 'i': id},
-      ]);
+  void delete(AppState s, String id) => _send(s, {'k': 'del', 'c': collection, 'i': id});
 }
 
 /// Nur auf diesem Gerät (verschlüsselt gespeichert, nie gesendet).

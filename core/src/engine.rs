@@ -444,6 +444,10 @@ impl Engine {
         }
     }
 
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
     pub fn device_id(&self) -> &str {
         &self.p.device_id
     }
@@ -641,6 +645,9 @@ impl Engine {
             },
             "error": if let InvState::Failed(e) = &i.state { Some(e.clone()) } else { None },
             "name": i.req.as_ref().map(|r| r.name.clone()),
+            // Wer anfragt: Gerät und öffentlicher Schlüssel (für Bereiche, die automatisch zulassen)
+            "device_id": i.req.as_ref().map(|r| r.device_id.clone()),
+            "key": i.req.as_ref().map(|r| b64(&r.key_b)),
             "safety_number": i.safety,
             "qr_verified": i.qr_ok,
         })
@@ -659,6 +666,19 @@ impl Engine {
         }
         self.touch();
         Ok(())
+    }
+
+    /// Beitritt ohne Vergleich von Hand zulassen: nur wenn die Anfrage das Geheimnis aus dem Link
+    /// kennt und genau von dem erwarteten Gerät mit dem erwarteten Schlüssel stammt. So lässt ein
+    /// getrennter Bereich nur Geräte zu, die ein Mitglied im Pflegekreis selbst genannt hat.
+    pub fn invite_admit_bound(&mut self, id: &str, device_id: &str, key_b64: &str) -> Result<(), CoreError> {
+        let inv = self.p.invites.iter().find(|i| i.id == id).ok_or(CoreError::NotFound)?;
+        let req = inv.req.as_ref().ok_or(CoreError::State)?;
+        let key = unb64(key_b64)?;
+        if !inv.qr_ok || req.device_id != device_id || key.len() != 32 || req.key_b != key {
+            return Err(CoreError::Forbidden);
+        }
+        self.invite_admit(id)
     }
 
     /// Beitritt zulassen, nachdem die Sicherheitsnummer verglichen wurde.
@@ -1834,6 +1854,7 @@ impl Engine {
         });
         json!({
             "device_id": self.p.device_id,
+            "identity_key": b64(&self.public_key()),
             "relay": self.p.relay,
             "registered": self.p.registered,
             "local": self.p.local,

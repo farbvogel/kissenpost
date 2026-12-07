@@ -6,6 +6,7 @@ import 'package:kissenpost_core/kissenpost_core.dart';
 
 import 'app/app_state.dart';
 import 'app/sync.dart';
+import 'app/vault.dart';
 import 'design/theme.dart';
 import 'design/tokens.dart';
 import 'features/home_page.dart';
@@ -22,7 +23,9 @@ void main() {
 }
 
 /// Öffnet den verschlüsselten Speicher. Der Schlüssel dazu liegt im Schlüsselspeicher des Geräts.
-Future<Core> openCore() async {
+typedef VaultOpener = Core? Function({required bool create});
+
+Future<(Core, VaultOpener)> openCore() async {
   final dir = await KpPlatform.dataDir();
   final core = NativeCore.open();
   final file = File('$dir/kissenpost.kps');
@@ -35,8 +38,24 @@ Future<Core> openCore() async {
     key = core.call({'cmd': 'new_key'}) as String;
     await KpPlatform.saveKey(key);
   }
-  core.call({'cmd': 'open', 'path': file.path, 'key': key, 'platform': Platform.isIOS ? 'ios' : 'android'});
-  return core;
+  final platform = Platform.isIOS ? 'ios' : 'android';
+  core.call({'cmd': 'open', 'path': file.path, 'key': key, 'platform': platform});
+  // Zweiter Speicher für den Bereich der Vertrauten: eigene Datei, eigene Identität.
+  final vaultFile = File('$dir/kissenpost_vault.kps');
+  final vault = SlotCore(core, 'vault');
+  Core? openVault({required bool create}) {
+    try {
+      // Schon offen: nicht erneut öffnen
+      vault.call({'cmd': 'view'});
+      return vault;
+    } on CoreException {
+      if (!create && !vaultFile.existsSync()) return null;
+    }
+    vault.call({'cmd': 'open', 'path': vaultFile.path, 'key': key, 'platform': platform});
+    return vault;
+  }
+
+  return (core, openVault);
 }
 
 class Boot extends StatefulWidget {
@@ -48,6 +67,7 @@ class Boot extends StatefulWidget {
 
 class _BootState extends State<Boot> {
   AppState? _state;
+  VaultOpener? _vault;
   String? _error;
 
   @override
@@ -58,9 +78,10 @@ class _BootState extends State<Boot> {
 
   Future<void> _open() async {
     try {
-      final core = await openCore();
+      final (core, vault) = await openCore();
       if (!mounted) return;
       setState(() {
+        _vault = vault;
         _state = AppState(core);
         _error = null;
       });
@@ -76,6 +97,8 @@ class _BootState extends State<Boot> {
       final dir = await KpPlatform.dataDir();
       final file = File('$dir/kissenpost.kps');
       if (file.existsSync()) file.deleteSync();
+      final vault = File('$dir/kissenpost_vault.kps');
+      if (vault.existsSync()) vault.deleteSync();
       await KpPlatform.deleteKey();
     } on Exception {
       // Beim nächsten Versuch erscheint die Meldung erneut
@@ -86,7 +109,7 @@ class _BootState extends State<Boot> {
   @override
   Widget build(BuildContext context) {
     final state = _state;
-    if (state != null) return KissenpostApp(state: state);
+    if (state != null) return KissenpostApp(state: state, openVault: _vault);
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: buildTheme(kpNacht),
@@ -122,9 +145,12 @@ class _BootState extends State<Boot> {
 }
 
 class KissenpostApp extends StatefulWidget {
-  const KissenpostApp({super.key, required this.state, this.sync = true});
+  const KissenpostApp({super.key, required this.state, this.sync = true, this.openVault});
 
   final AppState state;
+
+  /// Öffnet den Speicher für den Bereich der Vertrauten. Ohne ihn gibt es den Bereich nicht (Tests).
+  final VaultOpener? openVault;
 
   /// In Tests aus: kein Netzwerk.
   final bool sync;
@@ -135,6 +161,9 @@ class KissenpostApp extends StatefulWidget {
 
 class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserver {
   SyncService? _sync;
+  SyncService? _vaultSync;
+  VaultService? _vaultService;
+  bool _active = true;
   bool _pushAsked = false;
   final _nav = GlobalKey<NavigatorState>();
 
@@ -147,6 +176,23 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
       widget.state.addListener(_registerPush);
       _registerPush();
       KpPlatform.clearNotifications();
+    }
+    final openVault = widget.openVault;
+    if (openVault != null) {
+      // Erst anlegen, dann melden lassen: der Dienst öffnet einen vorhandenen Speicher sofort
+      final service = VaultService(widget.state, openVault);
+      _vaultService = service;
+      service.onChange = _vaultChanged;
+      _vaultChanged(widget.state.vault);
+    }
+  }
+
+  void _vaultChanged(AppState? vault) {
+    _vaultSync?.dispose();
+    _vaultSync = null;
+    if (vault != null && widget.sync) {
+      _vaultSync = SyncService(vault);
+      if (_active) _vaultSync!.start();
     }
   }
 
@@ -172,7 +218,9 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
     // Im Hintergrund kein Abgleich: spart Akku. Beim Zurückkommen sofort Neues holen.
     if (lifecycle == AppLifecycleState.resumed) {
+      _active = true;
       _sync?.start();
+      _vaultSync?.start();
       if (_sync != null) {
         KpPlatform.clearNotifications();
         // Nach einem "Nein" oder ohne Netz beim nächsten Öffnen erneut versuchen
@@ -180,7 +228,9 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
         _registerPush();
       }
     } else if (lifecycle == AppLifecycleState.paused) {
+      _active = false;
       _sync?.stop();
+      _vaultSync?.stop();
       // Beim Verlassen sperren. Unterseiten schließen, damit nach dem Entsperren nichts offen liegt.
       if (widget.state.lockEnabled) {
         _nav.currentState?.popUntil((r) => r.isFirst);
@@ -194,6 +244,8 @@ class _KissenpostAppState extends State<KissenpostApp> with WidgetsBindingObserv
     WidgetsBinding.instance.removeObserver(this);
     widget.state.removeListener(_registerPush);
     _sync?.dispose();
+    _vaultSync?.dispose();
+    _vaultService?.dispose();
     super.dispose();
   }
 
