@@ -27,6 +27,8 @@ void main() {
   final skip = lib == null || relay == null ? 'KP_CORE_LIB und RELAY_URL nicht gesetzt' : false;
 
   test('Zwei Geräte: Kreis, Beitritt mit Sicherheitsnummer, Bitte, Notruf', () async {
+    // Die Testumgebung von Flutter sperrt echte Netzwerkzugriffe. Dieser Test braucht sie.
+    HttpOverrides.global = null;
     final core = NativeCore.open(lib);
     final dir = Directory.systemTemp.createTempSync('kp-e2e');
     addTearDown(() {

@@ -11,6 +11,8 @@ void main() {
     var fired = 0;
     await tester.pumpWidget(wrap(SosButton(onTriggered: () => fired++)));
     final g = await tester.startGesture(tester.getCenter(find.byType(SosButton)));
+    // Erstes Bild nach dem Drücken: ab hier läuft die Zeit des Knopfs
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 1900));
     expect(fired, 0);
     await tester.pump(const Duration(milliseconds: 200));
@@ -22,6 +24,7 @@ void main() {
     var fired = 0;
     await tester.pumpWidget(wrap(SosButton(onTriggered: () => fired++)));
     final g = await tester.startGesture(tester.getCenter(find.byType(SosButton)));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 1000));
     await g.up();
     await tester.pump(const Duration(seconds: 3));

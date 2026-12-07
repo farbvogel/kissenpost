@@ -80,6 +80,7 @@ void main() {
     final core = FakeCore()..seedCircle();
     final state = await start(tester, core);
     final g = await tester.startGesture(tester.getCenter(find.byType(SosButton)));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 1900));
     expect(state.activeSos, isEmpty);
     await tester.pump(const Duration(milliseconds: 200));
@@ -90,6 +91,7 @@ void main() {
     expect(find.text('Notruf gesendet'), findsOneWidget);
     // Ein zweites Halten löst keinen zweiten Notruf aus
     final g2 = await tester.startGesture(tester.getCenter(find.byType(SosButton)));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 2100));
     await g2.up();
     await tester.pump();
