@@ -16,7 +16,7 @@ hkdf = "0.12"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 zeroize = "1"
-thiserror = "1"
+thiserror = "2"
 
 # Phase 3 (siehe docs/ROADMAP.md):
 # openmls = "0.6"
