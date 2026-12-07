@@ -170,3 +170,72 @@ class _SosButtonState extends State<SosButton> with SingleTickerProviderStateMix
     );
   }
 }
+
+/// Eingabefeld mit sichtbarer Beschriftung (nicht nur Platzhalter).
+class KpField extends StatelessWidget {
+  const KpField({
+    super.key,
+    required this.controller,
+    required this.label,
+    this.hint,
+    this.caps = false,
+    this.url = false,
+    this.lines = 1,
+    this.onSubmitted,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final String? hint;
+  final bool caps;
+  final bool url;
+  final int lines;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.kp;
+    OutlineInputBorder border(Color color, double width) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: color, width: width));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        TextField(
+          controller: controller,
+          minLines: lines,
+          maxLines: lines,
+          autocorrect: !caps && !url,
+          enableSuggestions: !caps && !url,
+          textCapitalization: caps ? TextCapitalization.characters : (url ? TextCapitalization.none : TextCapitalization.sentences),
+          keyboardType: url ? TextInputType.url : (lines > 1 ? TextInputType.multiline : TextInputType.text),
+          onSubmitted: onSubmitted,
+          style: TextStyle(fontSize: 19, color: c.ink),
+          cursorColor: c.ink,
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(color: c.ink2),
+            filled: true,
+            fillColor: c.surface2,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            enabledBorder: border(c.line, 2),
+            focusedBorder: border(c.focus, 3),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Uhrzeit oder Datum, kurz und ohne Sonderzeichen.
+String shortTime(Object? millis) {
+  final ms = (millis as num?)?.toInt() ?? 0;
+  if (ms == 0) return '';
+  final t = DateTime.fromMillisecondsSinceEpoch(ms);
+  final now = DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final clock = '${two(t.hour)}:${two(t.minute)}';
+  if (t.year == now.year && t.month == now.month && t.day == now.day) return clock;
+  return '${two(t.day)}.${two(t.month)}. $clock';
+}

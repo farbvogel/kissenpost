@@ -1,0 +1,38 @@
+group = "de.kissenpost.core"
+version = "1.0"
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.android.tools.build:gradle:8.7.3")
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: "com.android.library"
+
+android {
+    namespace = "de.kissenpost.core"
+    compileSdk = 35
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    defaultConfig {
+        minSdk = 24
+    }
+
+    // Der Rust-Kern liegt fertig gebaut in src/main/jniLibs/<abi>/libkissenpost_core.so
+    // (erzeugt mit tool/build_core.sh bzw. im Workflow "Apps bauen").
+}

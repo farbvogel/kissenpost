@@ -1,5 +1,13 @@
 include: package:flutter_lints/flutter.yaml
 
+analyzer:
+  exclude:
+    - native/kissenpost_core/example/**
+  errors:
+    # Flutter löst Material gerade aus dem Framework (package:material_ui). Die Umstellung ist
+    # eine eigene Aufgabe. Bis dahin sind diese Hinweise kein Fehler.
+    deprecated_member_use: ignore
+
 linter:
   rules:
     prefer_const_constructors: true

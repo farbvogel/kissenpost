@@ -1,0 +1,23 @@
+name: kissenpost_core
+description: Rust-Kern von Kissenpost (Verschlüsselung, Abgleich) und Zugriff auf den Schlüsselspeicher des Geräts.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: de.kissenpost.core
+        pluginClass: KissenpostCorePlugin
+        ffiPlugin: true
+      ios:
+        pluginClass: KissenpostCorePlugin
+        ffiPlugin: true

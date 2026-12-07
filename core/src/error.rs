@@ -14,4 +14,14 @@ pub enum CoreError {
     Decrypt,
     #[error("Kryptofehler")]
     Crypto,
+    #[error("Speicherfehler")]
+    Storage,
+    #[error("in diesem Zustand nicht möglich")]
+    State,
+    #[error("nicht erlaubt")]
+    Forbidden,
+    #[error("nicht gefunden")]
+    NotFound,
+    #[error("zu groß")]
+    TooLarge,
 }

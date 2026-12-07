@@ -1,9 +1,12 @@
 //! Kissenpost Kern. Alles, was auf allen Plattformen gleich sein muss,
-//! lebt hier und wird über flutter_rust_bridge an die App gereicht.
+//! lebt hier und wird über eine kleine C-Schnittstelle (ffi.rs) an die App gereicht.
 //! Regel: keine eigene Kryptografie, nur geprüfte Bibliotheken.
 
+pub mod doc;
+pub mod engine;
 pub mod error;
 pub mod export;
+pub mod ffi;
 pub mod invite;
 pub mod recovery;
 pub mod safety;

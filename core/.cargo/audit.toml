@@ -1,0 +1,18 @@
+# cargo audit: bewusst ignorierte Meldungen. Jede mit Begründung, bei jedem OpenMLS-Update neu prüfen.
+# Alle vier stammen aus OpenMLS 0.9 (letzte stabile Version) und betreffen Wege, die Kissenpost
+# nicht benutzt: Der Kreis verwendet ausschließlich
+# MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519.
+# Erledigt sich mit OpenMLS 0.10 (dort sind die Abhängigkeiten angehoben, Stand: Release Candidate).
+[advisories]
+ignore = [
+    # crypto-bigint 0.5: Laufzeit nicht konstant. Kommt über p256/p384 herein (NIST-Kurven).
+    # Kissenpost rechnet mit diesen Kurven nie mit geheimen Werten: eigene Schlüssel sind Ed25519/X25519.
+    "RUSTSEC-2026-0387",
+    # curve25519-dalek 4.1: Rechenfehler nur im AVX-512-Pfad (x86-64, nur mit Nightly-Compiler
+    # und eigenem cfg einkompiliert). Handys sind ARM, gebaut wird mit stabilem Rust.
+    "RUSTSEC-2026-0620",
+    # libcrux-kem: steht nur in Cargo.lock (Post-Quanten-Suiten hinter einem abgeschalteten Feature),
+    # wird nie gebaut: `cargo tree -i libcrux-kem` ist leer.
+    "RUSTSEC-2026-0330",
+    "RUSTSEC-2026-0331",
+]

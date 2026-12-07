@@ -14,3 +14,7 @@ app/android/key.properties
 *.p8
 *.iml
 .DS_Store
+
+# Fertig gebauter Rust-Kern (entsteht mit tool/build_core.sh)
+app/native/kissenpost_core/android/src/main/jniLibs/
+app/native/kissenpost_core/ios/libs/

@@ -1,0 +1,243 @@
+//! Schnittstelle zur App: eine einzige Funktion, JSON hinein, JSON heraus.
+//!
+//! Bewusst klein gehalten, damit auf der Dart-Seite nur `dart:ffi` nötig ist (kein Code-Generator,
+//! keine zusätzliche Abhängigkeit). Speicher, den Rust anlegt, gibt auch Rust wieder frei
+//! (`kp_alloc`, `kp_free`), Antworten werden vor dem Freigeben überschrieben.
+
+use crate::{
+    doc::Op,
+    engine::{new_storage_key, Engine},
+    CoreError,
+};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use serde_json::{json, Value};
+use std::sync::Mutex;
+use zeroize::Zeroize;
+
+static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+
+fn code(e: &CoreError) -> &'static str {
+    match e {
+        CoreError::InvalidFormat => "invalid_format",
+        CoreError::BadChecksum => "bad_checksum",
+        CoreError::UnknownWord => "unknown_word",
+        CoreError::BadWordlist => "bad_wordlist",
+        CoreError::Decrypt => "decrypt",
+        CoreError::Crypto => "crypto",
+        CoreError::Storage => "storage",
+        CoreError::State => "state",
+        CoreError::Forbidden => "forbidden",
+        CoreError::NotFound => "not_found",
+        CoreError::TooLarge => "too_large",
+    }
+}
+
+fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, CoreError> {
+    v[key].as_str().ok_or(CoreError::InvalidFormat)
+}
+
+fn dispatch(req: &Value) -> Result<Value, CoreError> {
+    let cmd = text(req, "cmd")?;
+    // Nach einem abgefangenen Absturz bleibt die Sperre "vergiftet": trotzdem weiterarbeiten
+    let mut guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    match cmd {
+        "version" => return Ok(json!(crate::version())),
+        "new_key" => return Ok(json!(B64.encode(new_storage_key()))),
+        "open" => {
+            let mut raw = B64.decode(text(req, "key")?).map_err(|_| CoreError::InvalidFormat)?;
+            let key: [u8; 32] = raw.as_slice().try_into().map_err(|_| CoreError::InvalidFormat)?;
+            raw.zeroize();
+            let platform = text(req, "platform")?;
+            if !matches!(platform, "ios" | "android" | "macos" | "windows") {
+                return Err(CoreError::InvalidFormat);
+            }
+            // Erst schließen, dann öffnen: nie zwei Maschinen auf derselben Datei
+            *guard = None;
+            let engine = Engine::open(text(req, "path")?, key, platform)?;
+            let view = engine.view();
+            *guard = Some(engine);
+            return Ok(view);
+        }
+        "close" => {
+            *guard = None;
+            return Ok(Value::Null);
+        }
+        "wipe" => {
+            if let Some(e) = guard.take() {
+                e.wipe()?;
+            }
+            return Ok(Value::Null);
+        }
+        _ => {}
+    }
+    let e = guard.as_mut().ok_or(CoreError::State)?;
+    let out = match cmd {
+        "view" => e.view(),
+        "set_relay" => {
+            e.set_relay(text(req, "url")?)?;
+            Value::Null
+        }
+        "set_local" => {
+            e.set_local(text(req, "key")?, req["value"].clone());
+            Value::Null
+        }
+        "set_push_token" => {
+            e.set_push_token(req["token"].as_str().map(String::from));
+            Value::Null
+        }
+        "create_circle" => {
+            e.create_circle(text(req, "circle")?, text(req, "name")?)?;
+            Value::Null
+        }
+        "submit" => {
+            let ops: Vec<Op> = serde_json::from_value(req["ops"].clone()).map_err(|_| CoreError::InvalidFormat)?;
+            if ops.is_empty() || ops.iter().any(|o| !matches!(o.k.as_str(), "put" | "patch" | "claim" | "del")) {
+                return Err(CoreError::InvalidFormat);
+            }
+            e.submit(ops, req["urgent"] == true, req["notify"] == true)?;
+            Value::Null
+        }
+        "invite_new" => e.invite_new(text(req, "role")?)?,
+        "invite_cancel" => {
+            e.invite_cancel(text(req, "id")?)?;
+            Value::Null
+        }
+        "invite_admit" => {
+            e.invite_admit(text(req, "id")?)?;
+            Value::Null
+        }
+        "remove_member" => {
+            e.remove_member(text(req, "device_id")?)?;
+            Value::Null
+        }
+        "join_begin" => {
+            e.join_begin(text(req, "code")?, text(req, "name")?)?;
+            Value::Null
+        }
+        "join_cancel" => {
+            e.join_cancel();
+            Value::Null
+        }
+        "leave" => {
+            e.leave()?;
+            Value::Null
+        }
+        "forget_circle" => {
+            e.forget_circle()?;
+            Value::Null
+        }
+        "sync" => {
+            e.sync();
+            Value::Null
+        }
+        "poll" => serde_json::to_value(e.poll()).map_err(|_| CoreError::InvalidFormat)?,
+        "complete" => {
+            let id = req["id"].as_u64().ok_or(CoreError::InvalidFormat)?;
+            let status = req["status"].as_u64().and_then(|s| u16::try_from(s).ok()).ok_or(CoreError::InvalidFormat)?;
+            e.complete(id, status, &req["body"])?;
+            Value::Null
+        }
+        "events" => Value::Array(e.take_events()),
+        _ => return Err(CoreError::InvalidFormat),
+    };
+    e.save()?;
+    Ok(out)
+}
+
+fn respond(req: &[u8]) -> Vec<u8> {
+    let result = std::panic::catch_unwind(|| {
+        let v: Value = serde_json::from_slice(req).map_err(|_| CoreError::InvalidFormat)?;
+        dispatch(&v)
+    });
+    let out = match result {
+        Ok(Ok(v)) => json!({ "ok": v }),
+        Ok(Err(e)) => json!({ "error": code(&e) }),
+        Err(_) => json!({ "error": "internal" }),
+    };
+    out.to_string().into_bytes()
+}
+
+/// Reserviert `len` Bytes für eine Anfrage. Mit `kp_free` wieder freigeben.
+#[no_mangle]
+pub extern "C" fn kp_alloc(len: usize) -> *mut u8 {
+    let boxed: Box<[u8]> = vec![0u8; len.max(1)].into_boxed_slice();
+    Box::into_raw(boxed) as *mut u8
+}
+
+/// Gibt einen Puffer von `kp_alloc` oder `kp_call` frei und überschreibt ihn vorher.
+///
+/// # Safety
+/// `ptr` und `len` müssen genau aus `kp_alloc(len)` bzw. `kp_call` stammen und dürfen nur einmal
+/// freigegeben werden.
+#[no_mangle]
+pub unsafe extern "C" fn kp_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    let mut boxed = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len.max(1)));
+    boxed.zeroize();
+}
+
+/// Führt einen Befehl aus. Die Antwort (JSON, UTF-8) gehört dem Aufrufer: mit `kp_free(ptr, *out_len)`
+/// freigeben.
+///
+/// # Safety
+/// `req` muss auf `len` lesbare Bytes zeigen, `out_len` auf einen beschreibbaren `usize`.
+#[no_mangle]
+pub unsafe extern "C" fn kp_call(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 {
+    if req.is_null() || out_len.is_null() {
+        return std::ptr::null_mut();
+    }
+    let input = std::slice::from_raw_parts(req, len);
+    let out = respond(input).into_boxed_slice();
+    *out_len = out.len();
+    Box::into_raw(out) as *mut u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(v: Value) -> Value {
+        let req = v.to_string().into_bytes();
+        unsafe {
+            let buf = kp_alloc(req.len());
+            std::ptr::copy_nonoverlapping(req.as_ptr(), buf, req.len());
+            let mut n = 0usize;
+            let out = kp_call(buf, req.len(), &mut n);
+            kp_free(buf, req.len());
+            let res: Value = serde_json::from_slice(std::slice::from_raw_parts(out, n)).unwrap();
+            kp_free(out, n);
+            res
+        }
+    }
+
+    #[test]
+    fn ablauf_ueber_die_c_schnittstelle() {
+        let path = std::env::temp_dir().join(format!("kp-ffi-{}.kps", crate::engine::new_uuid()));
+        let path = path.to_str().unwrap();
+        assert_eq!(call(json!({ "cmd": "view" }))["error"], "state", "vor dem Öffnen");
+        let key = call(json!({ "cmd": "new_key" }))["ok"].as_str().unwrap().to_string();
+        let v = call(json!({ "cmd": "open", "path": path, "key": key, "platform": "android" }));
+        assert_eq!(v["ok"]["device_id"].as_str().unwrap().len(), 36);
+        assert_eq!(call(json!({ "cmd": "set_relay", "url": "http://boese.example" }))["error"], "invalid_format", "nur https");
+        assert!(call(json!({ "cmd": "set_relay", "url": "https://relay.example.de/" }))["error"].is_null());
+        assert!(call(json!({ "cmd": "set_local", "key": "theme", "value": "dark" }))["error"].is_null());
+        assert!(call(json!({ "cmd": "create_circle", "circle": "Kreis", "name": "Mia" }))["error"].is_null());
+        let ops = json!([{ "k": "put", "c": "status", "i": "current", "v": { "level": "ok" } }]);
+        assert!(call(json!({ "cmd": "submit", "ops": ops }))["error"].is_null());
+        assert_eq!(call(json!({ "cmd": "submit", "ops": [{ "k": "snap", "v": {} }] }))["error"], "invalid_format");
+        let req = call(json!({ "cmd": "poll" }));
+        assert_eq!(req["ok"]["path"], "/v1/devices");
+        assert_eq!(call(json!({ "cmd": "complete", "id": req["ok"]["id"], "status": 0, "body": null }))["ok"], Value::Null);
+        // Neu öffnen: alles ist noch da
+        call(json!({ "cmd": "close" }));
+        let v = call(json!({ "cmd": "open", "path": path, "key": key, "platform": "android" }));
+        assert_eq!(v["ok"]["local"]["theme"], "dark");
+        assert_eq!(v["ok"]["relay"], "https://relay.example.de");
+        assert_eq!(v["ok"]["circle"]["data"]["status"]["current"]["level"], "ok");
+        assert_eq!(call(b"kaputt".to_vec().into_iter().map(|b| b as char).collect::<String>().into())["error"], "invalid_format");
+        assert!(call(json!({ "cmd": "wipe" }))["error"].is_null());
+        assert!(!std::path::Path::new(path).exists());
+    }
+}

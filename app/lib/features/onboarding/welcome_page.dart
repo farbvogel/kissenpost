@@ -1,13 +1,30 @@
 import 'package:flutter/material.dart';
+import 'package:kissenpost_core/kissenpost_core.dart';
 
 import '../../app/app_state.dart';
 import '../../design/logo.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
+import '../../main.dart' show kDefaultRelay;
 
-/// Einrichtung im Grundstock: Willkommen, Darstellung (wirkt sofort), Code.
-/// Vollständiger Ablauf mit 7 Schritten: docs/README.md, Abschnitt Einrichtung.
+const themeNames = {
+  KpTheme.nacht: 'Nacht',
+  KpTheme.tag: 'Tag',
+  KpTheme.swDunkel: 'Schwarzweiß dunkel',
+  KpTheme.swHell: 'Schwarzweiß hell',
+};
+const scaleNames = ['Normal', 'Groß', 'Sehr groß', 'Maximal'];
+
+String errorText(String code) => switch (code) {
+      'invalid_format' => 'Bitte prüfe deine Eingabe.',
+      'state' => 'Das geht gerade nicht. Bitte versuche es gleich noch einmal.',
+      'forbidden' => 'Das darf nur die gepflegte Person.',
+      'too_large' => 'Der Text ist zu lang.',
+      _ => 'Das hat nicht geklappt ($code).',
+    };
+
+/// Einrichtung: Rolle, Darstellung (wirkt sofort), dann Kreis anlegen oder mit Code beitreten.
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
 
@@ -17,153 +34,192 @@ class WelcomePage extends StatefulWidget {
 
 class _WelcomePageState extends State<WelcomePage> {
   int _step = 0;
+  String? _error;
+  final _name = TextEditingController();
+  final _circle = TextEditingController();
   final _code = TextEditingController();
-  String? _codeError;
-
-  static final _codePattern = RegExp(r'^KP[0-9A-HJKMNP-TV-Z]{8}$');
+  final _relay = TextEditingController(text: kDefaultRelay);
 
   @override
   void dispose() {
+    _name.dispose();
+    _circle.dispose();
     _code.dispose();
+    _relay.dispose();
     super.dispose();
   }
 
-  void _checkCode(AppState s) {
-    // Wie im Kern (core/src/invite.rs): O zählt als 0, I und L als 1.
-    final n = _code.text
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z0-9]'), '')
-        .replaceFirstMapped(RegExp(r'^(KP)(.*)$'), (m) => 'KP${m[2]!.replaceAll('O', '0').replaceAll(RegExp('[IL]'), '1')}');
-    if (!_codePattern.hasMatch(n)) {
-      setState(() => _codeError = 'Das sieht nicht wie ein Einladungscode aus, z. B. KP-7K4Q-92XM.');
+  void _finish(AppState s) {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Bitte gib deinen Namen ein.');
       return;
     }
-    setState(() => _codeError = null);
-    // Phase 4: Code beim Server einlösen, dann auf Bestätigung durch die gepflegte Person warten.
-    s.update(() {
-      s.role = Role.carer;
-      s.onboarded = true;
-    });
+    final relay = _relay.text.trim();
+    if (!relay.startsWith('https://')) {
+      setState(() => _error = 'Die Server-Adresse beginnt mit https://');
+      return;
+    }
+    try {
+      s.core.call({'cmd': 'set_relay', 'url': relay});
+      s.core.call({'cmd': 'set_local', 'key': 'name', 'value': name});
+      if (s.setupRole == Role.patient) {
+        final circle = _circle.text.trim();
+        s.run({'cmd': 'create_circle', 'circle': circle.isEmpty ? 'Mein Pflegekreis' : circle, 'name': name});
+      } else {
+        s.run({'cmd': 'join_begin', 'code': _code.text.trim(), 'name': name});
+      }
+    } on CoreException catch (e) {
+      s.reload();
+      setState(() => _error = e.code == 'invalid_format' && s.setupRole != Role.patient
+          ? 'Der Code hat das Format KP-XXXX-XXXX. Bitte prüfe ihn.'
+          : errorText(e.code));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final c = context.kp;
+    final patient = s.setupRole == Role.patient;
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                Row(children: [
-                  const KpLogo(size: 52),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('Kissenpost', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-                      Text('Pflegekreis bei ME/CFS und POTS', style: TextStyle(color: c.ink2)),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                const KpLogo(size: 52),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Kissenpost', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                    Text('Schritt ${_step + 1} von 3', style: TextStyle(color: c.ink2)),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 28),
+              if (_step == 0) ...[
+                const Text('Willkommen', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                Text('Du kannst jederzeit aufhören. Nichts geht verloren.', style: TextStyle(fontSize: 18, color: c.ink2)),
+                const SizedBox(height: 24),
+                FilledButton(
+                  onPressed: () {
+                    s.setLocal('role', 'patient');
+                    setState(() => _step = 1);
+                  },
+                  child: const Text('Ich werde gepflegt'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: () {
+                    s.setLocal('role', 'carer');
+                    setState(() => _step = 1);
+                  },
+                  child: const Text('Ich pflege oder helfe'),
+                ),
+              ],
+              if (_step == 1) ...[
+                const Text('Darstellung', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                Text('Wirkt sofort. Du kannst das später ändern.', style: TextStyle(fontSize: 17, color: c.ink2)),
+                const SizedBox(height: 20),
+                const AppearanceControls(),
+                const SizedBox(height: 28),
+                FilledButton(onPressed: () => setState(() => _step = 2), child: const Text('Weiter')),
+                const SizedBox(height: 12),
+                OutlinedButton(onPressed: () => setState(() => _step = 0), child: const Text('Zurück')),
+              ],
+              if (_step == 2) ...[
+                Text(patient ? 'Dein Pflegekreis' : 'Kreis beitreten', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                Text(
+                  patient
+                      ? 'Du legst den Kreis an und lädst danach die Menschen ein, die dir helfen.'
+                      : 'Die gepflegte Person schickt dir einen Code. Sie bestätigt deinen Beitritt auf ihrem Gerät.',
+                  style: TextStyle(fontSize: 17, color: c.ink2, height: 1.35),
+                ),
+                const SizedBox(height: 20),
+                KpField(controller: _name, label: 'Dein Name', hint: 'So sehen dich die anderen'),
+                const SizedBox(height: 14),
+                if (patient)
+                  KpField(controller: _circle, label: 'Name des Kreises', hint: 'Mein Pflegekreis')
+                else
+                  KpField(controller: _code, label: 'Code', hint: 'KP-XXXX-XXXX', caps: true),
+                const SizedBox(height: 14),
+                KpField(controller: _relay, label: 'Server-Adresse', hint: 'https://relay.beispiel.de', url: true),
+                if (_error != null) ...[
+                  const SizedBox(height: 14),
+                  Semantics(
+                    liveRegion: true,
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.error_outline, color: c.status[Level.crash]),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(_error!, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
                     ]),
                   ),
-                ]),
-                const SizedBox(height: 32),
-                ...(switch (_step) {
-                  0 => _welcome(s),
-                  1 => _appearance(s),
-                  _ => _invite(s),
-                }),
+                ],
+                const SizedBox(height: 24),
+                FilledButton(onPressed: () => _finish(s), child: Text(patient ? 'Kreis anlegen' : 'Beitritt anfragen')),
+                const SizedBox(height: 12),
+                OutlinedButton(onPressed: () => setState(() => _step = 1), child: const Text('Zurück')),
               ],
-            ),
+            ],
           ),
         ),
       ),
     );
   }
+}
 
-  List<Widget> _welcome(AppState s) => [
-        const Text('Willkommen', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Text(
-          'Kissenpost verbindet dich mit den Menschen, die dich begleiten. Status, Bitten und Planung an einem ruhigen Ort, Ende-zu-Ende verschlüsselt.',
-          style: TextStyle(color: context.kp.ink2, fontSize: 17, height: 1.45),
-        ),
-        const SizedBox(height: 28),
-        FilledButton(
-          onPressed: () {
-            s.update(() => s.role = Role.patient);
-            setState(() => _step = 1);
-          },
-          child: const Text('Ich werde gepflegt: Kreis anlegen'),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton(onPressed: () => setState(() => _step = 2), child: const Text('Ich habe eine Einladung')),
-        const SizedBox(height: 12),
-        const OutlinedButton(onPressed: null, child: Text('Konto wiederherstellen')),
-        const SizedBox(height: 16),
-        Text('Pflegende treten nur per Einladung bei.', style: TextStyle(color: context.kp.ink2)),
-      ];
+/// Farbschema und Textgröße. Auch in den Einstellungen verwendet.
+class AppearanceControls extends StatelessWidget {
+  const AppearanceControls({super.key});
 
-  List<Widget> _appearance(AppState s) {
-    const names = {
-      KpTheme.nacht: 'Nacht',
-      KpTheme.tag: 'Tag',
-      KpTheme.swDunkel: 'Schwarzweiß dunkel',
-      KpTheme.swHell: 'Schwarzweiß hell',
-    };
-    const sizes = ['Normal', 'Groß', 'Sehr groß', 'Maximal'];
-    return [
-      const Text('Darstellung', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
-      const SizedBox(height: 8),
-      Text('Änderungen wirken sofort.', style: TextStyle(color: context.kp.ink2, fontSize: 17)),
-      const SizedBox(height: 20),
-      for (final t in KpTheme.values) ...[
-        KpChoice(
-          selected: s.theme == t,
-          color: kpThemes[t]!.surface,
-          onTap: () => s.update(() => s.theme = t),
-          child: Text(names[t]!, style: TextStyle(color: kpThemes[t]!.ink, fontWeight: FontWeight.w700, fontSize: 17)),
-        ),
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Farben', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        for (final t in KpTheme.values)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: KpChoice(
+              selected: s.theme == t,
+              onTap: () => s.setLocal('theme', t.name),
+              child: Row(children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: kpThemes[t]!.bg,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: kpThemes[t]!.ink, width: 3),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Text(themeNames[t]!, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+              ]),
+            ),
+          ),
         const SizedBox(height: 12),
+        const Text('Textgröße', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        for (var i = 0; i < scaleNames.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: KpChoice(
+              selected: s.scale == i,
+              onTap: () => s.setLocal('scale', i),
+              child: Text(scaleNames[i], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            ),
+          ),
       ],
-      const SizedBox(height: 12),
-      const Text('Textgröße', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
-      const SizedBox(height: 10),
-      Wrap(spacing: 10, runSpacing: 10, children: [
-        for (var i = 0; i < sizes.length; i++)
-          KpChoice(
-            selected: s.scale == i,
-            onTap: () => s.update(() => s.scale = i),
-            child: Text(sizes[i], style: const TextStyle(fontWeight: FontWeight.w700)),
-          ),
-      ]),
-      const SizedBox(height: 28),
-      FilledButton(onPressed: () => s.update(() => s.onboarded = true), child: const Text('Weiter')),
-    ];
+    );
   }
-
-  List<Widget> _invite(AppState s) => [
-        const Text('Einladung', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Text('Gib den Code ein, den du bekommen hast.', style: TextStyle(color: context.kp.ink2, fontSize: 17)),
-        const SizedBox(height: 20),
-        TextField(
-          controller: _code,
-          textCapitalization: TextCapitalization.characters,
-          autocorrect: false,
-          style: const TextStyle(fontSize: 22, letterSpacing: 2, fontWeight: FontWeight.w700),
-          decoration: InputDecoration(
-            labelText: 'Einladungscode',
-            hintText: 'KP-XXXX-XXXX',
-            errorText: _codeError,
-            border: const OutlineInputBorder(),
-          ),
-          onSubmitted: (_) => _checkCode(s),
-        ),
-        const SizedBox(height: 20),
-        FilledButton(onPressed: () => _checkCode(s), child: const Text('Code prüfen')),
-        const SizedBox(height: 12),
-        OutlinedButton(onPressed: () => setState(() => _step = 0), child: const Text('Zurück')),
-      ];
 }

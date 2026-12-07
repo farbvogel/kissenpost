@@ -1,0 +1,83 @@
+import Flutter
+import Security
+import UIKit
+
+/// Speicherort und Schlüsselbund für Kissenpost.
+///
+/// Der Schlüssel für den verschlüsselten App-Speicher liegt im iOS-Schlüsselbund, nur auf diesem
+/// Gerät (kein iCloud-Schlüsselbund, nicht in Backups) und erst nach dem ersten Entsperren lesbar.
+public class KissenpostCorePlugin: NSObject, FlutterPlugin {
+    private static let service = "de.kissenpost.core"
+    private static let account = "storage-key-v1"
+
+    public static func register(with registrar: FlutterPluginRegistrar) {
+        let channel = FlutterMethodChannel(name: "kissenpost/platform", binaryMessenger: registrar.messenger())
+        registrar.addMethodCallDelegate(KissenpostCorePlugin(), channel: channel)
+    }
+
+    public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        switch call.method {
+        case "dataDir":
+            do {
+                result(try Self.dataDir())
+            } catch {
+                result(FlutterError(code: "storage", message: nil, details: nil))
+            }
+        case "loadKey":
+            var item: CFTypeRef?
+            var query = Self.baseQuery()
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            if status == errSecItemNotFound {
+                result(nil)
+            } else if status == errSecSuccess, let data = item as? Data, let key = String(data: data, encoding: .utf8) {
+                result(key)
+            } else {
+                result(FlutterError(code: "keychain", message: "\(status)", details: nil))
+            }
+        case "saveKey":
+            guard let args = call.arguments as? [String: Any], let key = args["key"] as? String, let data = key.data(using: .utf8) else {
+                result(FlutterError(code: "invalid", message: nil, details: nil))
+                return
+            }
+            SecItemDelete(Self.baseQuery() as CFDictionary)
+            var query = Self.baseQuery()
+            query[kSecValueData as String] = data
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let status = SecItemAdd(query as CFDictionary, nil)
+            if status == errSecSuccess {
+                result(nil)
+            } else {
+                result(FlutterError(code: "keychain", message: "\(status)", details: nil))
+            }
+        case "deleteKey":
+            SecItemDelete(Self.baseQuery() as CFDictionary)
+            result(nil)
+        default:
+            result(FlutterMethodNotImplemented)
+        }
+    }
+
+    private static func baseQuery() -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: false,
+        ]
+    }
+
+    private static func dataDir() throws -> String {
+        let fm = FileManager.default
+        var dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("kissenpost", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+        ])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try dir.setResourceValues(values)
+        return dir.path
+    }
+}

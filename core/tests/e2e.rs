@@ -1,0 +1,356 @@
+//! Ende-zu-Ende-Test des Kerns gegen einen echten Relay.
+//!
+//! Läuft nur mit `RELAY_URL` (sonst übersprungen), z. B. in zwei Fenstern:
+//!   cd server && DATABASE_URL=postgres://... BIND=127.0.0.1:8088 BLOB_DIR=/tmp/kp cargo run
+//!   cd core   && RELAY_URL=http://127.0.0.1:8088 cargo test --test e2e
+//! Der Test spielt die App: Er führt die Anfragen aus, die der Kern mit `poll()` verlangt.
+
+use kissenpost_core::{
+    doc::Op,
+    engine::{new_storage_key, new_uuid, Engine, HttpRequest},
+    CoreError,
+};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+struct Dev {
+    e: Engine,
+    path: PathBuf,
+    key: [u8; 32],
+    base: String,
+    /// Protokoll aller Anfragen: Methode, Pfad, Status
+    log: Vec<(String, String, u16)>,
+}
+
+fn http(base: &str, req: &HttpRequest) -> (u16, Value) {
+    // Eigene IP je Anfrage, damit die IP-Limits des Relays den Test nicht bremsen
+    let ip = format!("10.{}.{}.{}", rand_byte(), rand_byte(), rand_byte());
+    let mut r = ureq::request(req.method, &format!("{base}{}", req.path)).set("x-forwarded-for", &ip);
+    if let Some(t) = &req.auth {
+        r = r.set("authorization", &format!("Bearer {t}"));
+    }
+    let res = match &req.body {
+        Some(b) => r.send_json(b.clone()),
+        None => r.call(),
+    };
+    match res {
+        Ok(resp) => {
+            let status = resp.status();
+            (status, resp.into_json().unwrap_or(Value::Null))
+        }
+        Err(ureq::Error::Status(code, resp)) => (code, resp.into_json().unwrap_or(Value::Null)),
+        Err(_) => (0, Value::Null),
+    }
+}
+
+fn rand_byte() -> u8 {
+    new_storage_key()[0] % 250
+}
+
+impl Dev {
+    fn new(base: &str, platform: &str) -> Dev {
+        let path = std::env::temp_dir().join(format!("kp-test-{}.kps", new_uuid()));
+        let key = new_storage_key();
+        let mut e = Engine::open(&path, key, platform).unwrap();
+        e.set_relay(base).unwrap();
+        Dev { e, path, key, base: base.to_string(), log: Vec::new() }
+    }
+
+    fn pump(&mut self) {
+        for _ in 0..200 {
+            let Some(req) = self.e.poll() else { return };
+            let (status, body) = http(&self.base, &req);
+            self.log.push((req.method.to_string(), req.path.clone(), status));
+            self.e.complete(req.id, status, &body).unwrap();
+        }
+        panic!("Kern kommt nicht zur Ruhe: {:?}", &self.log[self.log.len() - 10..]);
+    }
+
+    fn sync(&mut self) {
+        self.e.sync();
+        self.pump();
+    }
+
+    /// App beenden und neu starten: alles kommt aus dem verschlüsselten Speicher.
+    fn reopen(&mut self) {
+        self.e = Engine::open(&self.path, self.key, "android").unwrap();
+    }
+
+    fn data(&self, c: &str, i: &str) -> Value {
+        self.e.view()["circle"]["data"][c][i].clone()
+    }
+}
+
+impl Drop for Dev {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Lädt `who` ein und lässt `admin` nach Vergleich der Sicherheitsnummer zu.
+fn join(admin: &mut Dev, who: &mut Dev, name: &str, qr: bool) {
+    let inv = admin.e.invite_new("carer").unwrap();
+    admin.pump();
+    let code = if qr { inv["link"].as_str().unwrap() } else { inv["code"].as_str().unwrap() };
+    who.e.join_begin(code, name).unwrap();
+    who.pump();
+    assert_eq!(who.e.view()["join"]["state"], "waiting_reply");
+    admin.sync(); // Anfrage sehen, antworten
+    who.sync(); // Antwort holen, offenlegen
+    assert_eq!(who.e.view()["join"]["state"], "waiting_admit");
+    who.sync(); // noch nicht zugelassen: weiter warten
+    assert_eq!(who.e.view()["join"]["state"], "waiting_admit");
+    admin.sync(); // Offenlegung prüfen
+    let v = admin.e.view();
+    let i = &v["invites"][0];
+    assert_eq!(i["state"], "ready", "{i}");
+    assert_eq!(i["name"], name);
+    assert_eq!(i["qr_verified"], qr);
+    let sn = i["safety_number"].as_str().unwrap().to_string();
+    assert_eq!(sn.len(), 15, "12 Ziffern in Dreiergruppen: {sn}");
+    assert_eq!(who.e.view()["join"]["safety_number"], sn, "beide Seiten sehen dieselbe Nummer");
+    admin.e.invite_admit(i["id"].as_str().unwrap()).unwrap();
+    admin.pump();
+    assert_eq!(admin.e.view()["invites"].as_array().unwrap().len(), 0);
+    who.sync(); // Welcome und Stand des Kreises
+    who.sync();
+    let v = who.e.view();
+    assert!(v["join"].is_null());
+    assert_eq!(v["circle"]["fresh"], false, "Stand ist angekommen");
+    assert_eq!(v["circle"]["admin"], false);
+    assert_eq!(v["circle"]["data"]["members"][who.e.device_id()]["name"], name);
+    assert_eq!(v["circle"]["data"]["members"][who.e.device_id()]["role"], "carer");
+}
+
+#[test]
+fn kreis_von_anfang_bis_ende() {
+    let Ok(base) = std::env::var("RELAY_URL") else {
+        eprintln!("RELAY_URL nicht gesetzt: Test übersprungen");
+        return;
+    };
+
+    // ---------- Kreis anlegen ----------
+    let mut a = Dev::new(&base, "ios");
+    a.e.set_local("theme", json!("dark"));
+    a.e.create_circle("Mias Kreis", "Mia").unwrap();
+    a.pump();
+    let v = a.e.view();
+    assert_eq!(v["registered"], true);
+    assert_eq!(v["circle"]["admin"], true);
+    assert_eq!(v["circle"]["created"], true);
+    assert_eq!(v["circle"]["data"]["circle"]["info"]["name"], "Mias Kreis");
+    a.e.submit(vec![Op::put("status", "current", json!({ "level": "ok", "battery": 6 }), 0)], false, false).unwrap();
+    a.e.submit(vec![Op::put("chat", "c0", json!({ "text": "Vor dem Beitritt geschrieben" }), 0)], false, false).unwrap();
+    a.pump();
+
+    // ---------- Beitritt mit Kurzcode ----------
+    let mut b = Dev::new(&base, "android");
+    join(&mut a, &mut b, "Ben", false);
+    assert_eq!(b.data("status", "current")["battery"], 6, "Stand von vor dem Beitritt");
+    assert_eq!(b.data("chat", "c0")["text"], "Vor dem Beitritt geschrieben");
+    assert_eq!(b.data("circle", "info")["name"], "Mias Kreis");
+
+    // ---------- Hin und her ----------
+    b.e.submit(vec![Op::put("chat", "c1", json!({ "text": "Hallo Mia" }), 0)], false, true).unwrap();
+    assert_eq!(b.data("chat", "c1")["text"], "Hallo Mia", "eigene Änderung sofort sichtbar");
+    b.pump();
+    a.sync();
+    assert_eq!(a.data("chat", "c1")["text"], "Hallo Mia");
+    assert_eq!(a.data("chat", "c1")["_by"], b.e.device_id());
+    let ev = a.e.take_events();
+    assert!(ev.iter().any(|e| e["c"] == "chat" && e["i"] == "c1" && e["by"] == b.e.device_id()), "{ev:?}");
+    assert!(a.e.take_events().is_empty());
+
+    // Notruf: dringend, überholt Wartendes
+    a.e.submit(vec![Op::put("chat", "c2", json!({ "text": "normal" }), 0)], false, false).unwrap();
+    a.e.submit(vec![Op::put("sos", "s1", json!({ "kind": "sos" }), 0)], true, true).unwrap();
+    a.pump();
+    let urgent: Vec<_> = a.log.iter().rev().take(2).collect();
+    assert!(urgent.iter().all(|l| l.2 == 200));
+    b.sync();
+    assert_eq!(b.data("sos", "s1")["kind"], "sos");
+    assert!(b.e.take_events().iter().any(|e| e["c"] == "sos" && e["urgent"] == true));
+    let (sos_seq, chat_seq) = (b.data("sos", "s1")["_seq"].as_i64().unwrap(), b.data("chat", "c2")["_seq"].as_i64().unwrap());
+    assert!(sos_seq < chat_seq, "Notruf zuerst gesendet");
+
+    // ---------- Gleichzeitiges "Übernehme ich": genau eine Person gewinnt ----------
+    a.e.submit(vec![Op::put("requests", "r1", json!({ "text": "Wasser bitte" }), 0)], false, true).unwrap();
+    a.pump();
+    b.sync();
+    let mut c = Dev::new(&base, "android");
+    join(&mut a, &mut c, "Cem", true);
+    b.sync();
+    assert_eq!(c.data("requests", "r1")["text"], "Wasser bitte");
+    b.e.submit(vec![Op::claim("requests", "r1", "taken", json!(true), 0)], false, false).unwrap();
+    c.e.submit(vec![Op::claim("requests", "r1", "taken", json!(true), 0)], false, false).unwrap();
+    // Beide glauben zunächst, sie hätten gewonnen
+    assert_eq!(b.data("requests", "r1")["taken_by"], b.e.device_id());
+    assert_eq!(c.data("requests", "r1")["taken_by"], c.e.device_id());
+    c.pump();
+    b.pump();
+    for d in [&mut a, &mut b, &mut c] {
+        d.sync();
+    }
+    let winner = a.data("requests", "r1")["taken_by"].clone();
+    assert_eq!(winner, c.e.device_id(), "wer zuerst beim Relay ankommt");
+    assert_eq!(b.data("requests", "r1")["taken_by"], winner);
+    assert_eq!(c.data("requests", "r1")["taken_by"], winner);
+
+    // ---------- Neustart: nichts geht verloren ----------
+    b.e.submit(vec![Op::put("chat", "c3", json!({ "text": "noch nicht gesendet" }), 0)], false, false).unwrap();
+    b.e.save().unwrap();
+    b.reopen();
+    assert_eq!(b.data("chat", "c1")["text"], "Hallo Mia");
+    assert_eq!(b.e.view()["circle"]["pending"], 1);
+    assert_eq!(b.e.view()["local"], json!({}));
+    b.pump();
+    a.sync();
+    assert_eq!(a.data("chat", "c3")["text"], "noch nicht gesendet");
+    a.reopen();
+    assert_eq!(a.e.view()["local"]["theme"], "dark");
+    assert_eq!(a.e.view()["circle"]["admin"], true);
+
+    // Falscher Schlüssel öffnet den Speicher nicht
+    assert!(matches!(Engine::open(&b.path, new_storage_key(), "android"), Err(CoreError::Decrypt)));
+
+    // ---------- Schlüsselwechsel nach 24 Stunden ----------
+    let epoch = a.e.view()["circle"]["epoch"].as_u64().unwrap();
+    a.sync();
+    assert_eq!(a.e.view()["circle"]["epoch"], epoch, "noch nicht fällig");
+    a.e.advance_clock(25 * 3600 * 1000);
+    a.sync();
+    assert_eq!(a.e.view()["circle"]["epoch"], epoch + 1);
+    a.e.submit(vec![Op::put("chat", "c4", json!({ "text": "nach dem Wechsel" }), 0)], false, false).unwrap();
+    a.pump();
+    b.sync();
+    c.sync();
+    assert_eq!(b.e.view()["circle"]["epoch"], epoch + 1);
+    assert_eq!(b.data("chat", "c4")["text"], "nach dem Wechsel");
+    assert_eq!(c.data("chat", "c4")["text"], "nach dem Wechsel");
+
+    // Gleichzeitiger Schlüsselwechsel: einer gewinnt, der andere holt nach und versucht es erneut
+    b.e.advance_clock(49 * 3600 * 1000);
+    c.e.advance_clock(49 * 3600 * 1000);
+    b.e.sync();
+    c.e.sync();
+    // Beide bauen ihren Commit für dieselbe Epoche, bevor einer gesendet hat
+    let (rb, rc) = (step_until_commit(&mut b), step_until_commit(&mut c));
+    let (sb, bb) = http(&base, &rb);
+    let (sc, bc) = http(&base, &rc);
+    assert_eq!((sb, sc), (200, 409), "nur der erste Commit je Epoche wird angenommen");
+    b.e.complete(rb.id, sb, &bb).unwrap();
+    c.e.complete(rc.id, sc, &bc).unwrap();
+    b.pump();
+    c.pump();
+    a.sync();
+    b.sync();
+    c.sync();
+    let e3 = a.e.view()["circle"]["epoch"].as_u64().unwrap();
+    assert_eq!(e3, epoch + 3, "beide Wechsel nacheinander");
+    assert_eq!(b.e.view()["circle"]["epoch"], e3);
+    assert_eq!(c.e.view()["circle"]["epoch"], e3);
+
+    // ---------- Entfernen: neuer Schlüssel, alter Zugang endet ----------
+    let b_id = b.e.device_id().to_string();
+    assert!(matches!(b.e.remove_member(a.e.device_id()), Err(CoreError::Forbidden)), "Pflegende entfernen niemanden");
+    a.e.remove_member(&b_id).unwrap();
+    a.pump();
+    assert!(!a.e.view()["circle"]["devices"].as_array().unwrap().iter().any(|d| d == b_id.as_str()));
+    assert!(a.data("members", &b_id).is_null());
+    a.e.submit(vec![Op::put("chat", "c5", json!({ "text": "ohne Ben" }), 0)], false, false).unwrap();
+    a.pump();
+    c.sync();
+    assert_eq!(c.data("chat", "c5")["text"], "ohne Ben");
+    assert!(c.data("members", &b_id).is_null());
+    b.sync();
+    assert_eq!(b.e.view()["circle"]["removed"], true);
+    assert!(b.data("chat", "c5").is_null(), "Entfernte lesen nichts Neues");
+    assert!(matches!(b.e.submit(vec![Op::put("chat", "x", json!({}), 0)], false, false), Err(CoreError::State)));
+    b.e.forget_circle().unwrap();
+    assert!(b.e.view()["circle"].is_null());
+
+    // ---------- Verbrauchte Einladung ----------
+    let inv = a.e.invite_new("family").unwrap();
+    a.pump();
+    let code = inv["code"].as_str().unwrap().to_string();
+    let mut d = Dev::new(&base, "ios");
+    d.e.join_begin(&code, "Dana").unwrap();
+    d.pump();
+    b.e.join_begin(&code, "Ben wieder").unwrap();
+    b.pump();
+    let v = b.e.view();
+    assert_eq!((v["join"]["state"].as_str(), v["join"]["error"].as_str()), (Some("failed"), Some("invite_invalid")));
+    b.e.join_cancel();
+    // Zurückgezogene Einladung
+    a.e.invite_cancel(inv["id"].as_str().unwrap()).unwrap();
+    a.pump();
+    d.sync();
+    assert_eq!(d.e.view()["join"]["state"], "failed");
+
+    // ---------- Austritt ----------
+    c.e.leave().unwrap();
+    c.pump();
+    assert!(c.e.view()["circle"].is_null());
+    a.sync(); // sieht den Abschied und wechselt den Schlüssel
+    a.pump();
+    assert_eq!(a.e.view()["circle"]["devices"].as_array().unwrap().len(), 1);
+    assert!(a.e.view()["circle"]["epoch"].as_u64().unwrap() > e3);
+
+    // ---------- Der Relay hat nie Klartext gesehen ----------
+    for dev in [&a, &b, &c, &d] {
+        for (_, path, _) in &dev.log {
+            assert!(!path.contains("Mia") && !path.contains("Wasser"));
+        }
+    }
+}
+
+/// Führt Anfragen aus, bis der Kern einen Commit senden will, und gibt diesen zurück (ungesendet).
+fn step_until_commit(d: &mut Dev) -> HttpRequest {
+    for _ in 0..50 {
+        let req = d.e.poll().expect("Commit erwartet");
+        if req.body.as_ref().is_some_and(|b| b["kind"] == "commit") {
+            return req;
+        }
+        let (status, body) = http(&d.base, &req);
+        d.e.complete(req.id, status, &body).unwrap();
+    }
+    panic!("kein Commit");
+}
+
+/// Ein Angreifer auf dem Relay tauscht die Anfrage aus: Die Sicherheitsnummern unterscheiden sich.
+#[test]
+fn vertauschte_anfrage_faellt_auf() {
+    let Ok(base) = std::env::var("RELAY_URL") else { return };
+    let mut a = Dev::new(&base, "ios");
+    a.e.create_circle("Kreis", "Mia").unwrap();
+    a.pump();
+    let inv = a.e.invite_new("carer").unwrap();
+    a.pump();
+    let code = inv["code"].as_str().unwrap();
+
+    // Die echte Eingeladene baut ihre Anfrage, der Angreifer fängt sie ab und sendet seine eigene.
+    let mut victim = Dev::new(&base, "android");
+    victim.e.join_begin(code, "Ben").unwrap();
+    let intercepted = loop {
+        let req = victim.e.poll().unwrap();
+        if req.path.ends_with("/invites/redeem") {
+            break req;
+        }
+        let (s, b) = http(&base, &req);
+        victim.e.complete(req.id, s, &b).unwrap();
+    };
+    let mut attacker = Dev::new(&base, "android");
+    attacker.e.join_begin(code, "Ben").unwrap();
+    attacker.pump();
+    // Dem Opfer wird Erfolg vorgespielt
+    victim.e.complete(intercepted.id, 202, &Value::Null).unwrap();
+
+    a.sync();
+    // Der Angreifer reicht die Antwort der gepflegten Person an das Opfer durch
+    attacker.sync();
+    victim.sync();
+    a.sync();
+    let sn_admin = a.e.view()["invites"][0]["safety_number"].as_str().unwrap().to_string();
+    let sn_victim = victim.e.view()["join"]["safety_number"].as_str().unwrap().to_string();
+    assert_ne!(sn_admin, sn_victim, "Vergleich am Telefon deckt den Angriff auf");
+}

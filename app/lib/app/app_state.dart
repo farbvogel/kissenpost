@@ -1,29 +1,196 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
+import 'package:kissenpost_core/kissenpost_core.dart';
 
 import '../design/tokens.dart';
 
 enum Role { patient, carer }
 
-/// Lokaler Zustand für den Grundstock. Ab Phase 2 kommt er aus dem Rust-Kern
-/// (Automerge-Dokument in SQLCipher), siehe docs/ARCHITECTURE.md.
+/// Zustand der App. Die Wahrheit liegt im Rust-Kern (verschlüsselt auf dem Gerät):
+/// Hier wird nur dessen Sicht gelesen und es werden Änderungen eingereicht.
 class AppState extends ChangeNotifier {
-  KpTheme theme = KpTheme.nacht;
-  int scale = 0;
-  bool reduceMotion = true;
-  Role? role;
-  bool onboarded = false;
-  Level level = Level.wenig;
-  int battery = 3;
-
-  void update(void Function() change) {
-    change();
-    notifyListeners();
+  AppState(this.core) {
+    reload(notify: false);
   }
+
+  final Core core;
+
+  /// Wird nach jeder eigenen Änderung aufgerufen (stößt den Abgleich an).
+  VoidCallback? onLocalChange;
+
+  Map<String, dynamic> view = const {};
+
+  /// Letzter Verbindungsversuch gescheitert (kein Netz oder Relay nicht erreichbar).
+  bool offline = false;
+
+  void reload({bool notify = true}) {
+    view = core.call({'cmd': 'view'}) as Map<String, dynamic>;
+    if (notify) notifyListeners();
+  }
+
+  void setOffline(bool value) {
+    if (offline != value) {
+      offline = value;
+      notifyListeners();
+    }
+  }
+
+  // ---------- Einstellungen dieses Geräts ----------
+
+  Map<String, dynamic> get local => (view['local'] as Map<String, dynamic>?) ?? const {};
+
+  KpTheme get theme => KpTheme.values.firstWhere((t) => t.name == local['theme'], orElse: () => KpTheme.nacht);
+
+  int get scale => ((local['scale'] as num?)?.toInt() ?? 0).clamp(0, kpTextScales.length - 1);
+
+  bool get reduceMotion => local['reduce_motion'] as bool? ?? true;
+
+  /// Rolle, die bei der Einrichtung gewählt wurde. Im Kreis zählt die dort eingetragene.
+  Role? get setupRole => switch (local['role']) { 'patient' => Role.patient, 'carer' => Role.carer, _ => null };
+
+  String get myName => (me?['name'] as String?) ?? (local['name'] as String?) ?? '';
+
+  void setLocal(String key, Object? value) {
+    core.call({'cmd': 'set_local', 'key': key, 'value': value});
+    reload();
+  }
+
+  // ---------- Kreis ----------
+
+  String get deviceId => view['device_id'] as String? ?? '';
+
+  String? get relay => view['relay'] as String?;
+
+  Map<String, dynamic>? get circle => view['circle'] as Map<String, dynamic>?;
+
+  Map<String, dynamic>? get join => view['join'] as Map<String, dynamic>?;
+
+  List<Map<String, dynamic>> get invites => ((view['invites'] as List?) ?? const []).cast<Map<String, dynamic>>();
+
+  bool get inCircle => circle != null;
+
+  bool get removed => circle?['removed'] == true;
+
+  bool get isAdmin => circle?['admin'] == true;
+
+  int get pending => (circle?['pending'] as num?)?.toInt() ?? 0;
+
+  String get circleName => (item('circle', 'info')?['name'] as String?) ?? 'Pflegekreis';
+
+  Map<String, dynamic> coll(String name) {
+    final data = circle?['data'] as Map<String, dynamic>?;
+    return (data?[name] as Map<String, dynamic>?) ?? const {};
+  }
+
+  Map<String, dynamic>? item(String collection, String id) => coll(collection)[id] as Map<String, dynamic>?;
+
+  /// Einträge einer Sammlung, älteste zuerst.
+  List<MapEntry<String, Map<String, dynamic>>> items(String collection) {
+    final list = coll(collection).entries.map((e) => MapEntry(e.key, e.value as Map<String, dynamic>)).toList();
+    list.sort((a, b) => ((a.value['_cat'] as num?) ?? 0).compareTo((b.value['_cat'] as num?) ?? 0));
+    return list;
+  }
+
+  Map<String, dynamic>? get me => item('members', deviceId);
+
+  Role get role {
+    final r = me?['role'];
+    if (r == 'patient') return Role.patient;
+    if (r == 'carer' || r == 'family') return Role.carer;
+    return setupRole ?? Role.carer;
+  }
+
+  /// Geräte, die wirklich Schlüssel zum Kreis haben (aus der MLS-Gruppe, nicht nur aus der Liste).
+  List<String> get devices => ((circle?['devices'] as List?) ?? const []).cast<String>();
+
+  String nameOf(String? device) {
+    if (device == null) return 'Jemand';
+    if (device == deviceId) return 'Du';
+    return (item('members', device)?['name'] as String?) ?? 'Jemand';
+  }
+
+  // ---------- Status ----------
+
+  Map<String, dynamic> get status => item('status', 'current') ?? const {};
+
+  Level get level => Level.values.firstWhere((l) => l.name == status['level'], orElse: () => Level.wenig);
+
+  int get battery => ((status['battery'] as num?)?.toInt() ?? 3).clamp(1, 10);
+
+  bool get hasStatus => status.isNotEmpty;
+
+  // ---------- Änderungen ----------
+
+  static final _random = Random.secure();
+
+  static String newId() => List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+
+  void submit(List<Map<String, Object?>> ops, {bool urgent = false, bool notify = false}) {
+    core.call({'cmd': 'submit', 'ops': ops, 'urgent': urgent, 'notify': notify});
+    reload();
+    onLocalChange?.call();
+  }
+
+  /// Führt einen Befehl im Kern aus, lädt die Sicht neu und stößt den Abgleich an.
+  Object? run(Map<String, Object?> cmd) {
+    try {
+      return core.call(cmd);
+    } finally {
+      reload();
+      onLocalChange?.call();
+    }
+  }
+
+  void setLevel(Level level) => submit([
+        {'k': 'patch', 'c': 'status', 'i': 'current', 'v': {'level': level.name}},
+      ], notify: level == Level.crash);
+
+  void setBattery(int value) => submit([
+        {'k': 'patch', 'c': 'status', 'i': 'current', 'v': {'battery': value}},
+      ]);
+
+  void addRequest(String text) => submit([
+        {'k': 'put', 'c': 'requests', 'i': newId(), 'v': {'text': text}},
+      ], notify: true);
+
+  void claimRequest(String id) => submit([
+        {'k': 'claim', 'c': 'requests', 'i': id, 'v': {'k': 'taken', 'v': true}},
+      ], notify: true);
+
+  void finishRequest(String id) => submit([
+        {'k': 'patch', 'c': 'requests', 'i': id, 'v': {'done': true}},
+      ], notify: true);
+
+  void deleteRequest(String id) => submit([
+        {'k': 'del', 'c': 'requests', 'i': id},
+      ]);
+
+  /// Offene Bitten, neueste zuerst.
+  List<MapEntry<String, Map<String, dynamic>>> get openRequests =>
+      items('requests').where((e) => e.value['done'] != true).toList().reversed.toList();
+
+  void raiseSos() => submit([
+        {'k': 'put', 'c': 'sos', 'i': newId(), 'v': {'active': true}},
+      ], urgent: true, notify: true);
+
+  void ackSos(String id) => submit([
+        {'k': 'claim', 'c': 'sos', 'i': id, 'v': {'k': 'ack', 'v': true}},
+      ], urgent: true, notify: true);
+
+  void endSos(String id) => submit([
+        {'k': 'patch', 'c': 'sos', 'i': id, 'v': {'active': false}},
+      ], urgent: true, notify: true);
+
+  List<MapEntry<String, Map<String, dynamic>>> get activeSos => items('sos').where((e) => e.value['active'] == true).toList();
+
+  void sendChat(String text) => submit([
+        {'k': 'put', 'c': 'chat', 'i': newId(), 'v': {'text': text}},
+      ], notify: true);
 }
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child}) : super(notifier: state);
 
-  static AppState of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+  static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }
