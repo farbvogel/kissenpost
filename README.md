@@ -5,8 +5,9 @@ Dieses Repo ist der **Code-Grundstock**: lauffähige Struktur, aber noch keine f
 
 ## Inhalt
 - `docs/` Entwickler-Paket: Screens, Regeln, Sicherheit, Datenmodell, API, Plattformen, Fahrplan. Prototyp unter `docs/design/Kissenpost.dc.html` (im Browser öffnen).
-- `app/` Flutter-App für iOS, Android, macOS, Windows. Enthält: Farbschemas (aus `docs/tokens.json` generiert), Textgrößen, Logo, Einrichtung mit sofort wirkender Darstellung, Heute-Seite mit Status, Energie und Notruf (2 Sekunden halten), Tests.
-- `core/` Rust-Kern: Einladungscodes, Wiederherstellungswörter (12 aus 2048, mit Prüfsumme), verschlüsselter Export (Argon2id + XChaCha20-Poly1305), Sicherheitsnummern per Commit-Reveal. Mit Tests.
+- `app/` Flutter-App für iOS und Android: Einrichtung, Heute (Status, Energie, Notruf, Bitten), Chat, Kreis (Einladen, Entfernen), Einstellungen. Ohne fremde Pakete.
+- `app/native/kissenpost_core/` Bindung an den Rust-Kern, Android Keystore, iOS-Schlüsselbund, Push.
+- `core/` Rust-Kern: Geräte-Identität, verschlüsselter Speicher, MLS-Gruppe (OpenMLS), Einladung, Abgleich (`engine.rs`), gemeinsame Daten (`doc.rs`), C-Schnittstelle (`ffi.rs`). Dazu Einladungscodes, Wiederherstellungswörter, Export, Sicherheitsnummern.
 - `server/` Relay in Rust (axum, PostgreSQL): Geräte, Anmeldung per Geräteschlüssel, Mitglieder mit Admin-Rechten und Ablauf, KeyPackages, Einladungen (einmalig, Rate-Limit, einheitliche Fehlerantwort), Gruppen-Nachrichten mit Epoch-Prüfung, Blobs, Backups, Push über APNs und FCM ohne Inhalt, Echtzeit per WebSocket, stündliches Aufräumen. Speichert nur Chiffretext.
 - `deploy/` Docker Compose mit PostgreSQL und Caddy (TLS, HSTS, keine Zugriffslogs), `check.sh`, `backup.sh`. **Anleitung: `deploy/SERVER_EINRICHTEN.md`.**
 - `app/tool/setup_platforms.dart` legt die Plattform-Ordner an und trägt Berechtigungen und Signatur ein. **Anleitung: `docs/APPS_BAUEN.md`.**
@@ -34,16 +35,15 @@ flutter run
 ```
 
 ## Stand und nächste Schritte
-Stand 06.12.2026 (Bau- und Testlauf mit Claude):
-- `core`: baut, 19 Tests grün, `clippy -D warnings` sauber, `cargo audit` ohne Befund.
-- `server`: baut (auch `--release --locked` wie im Dockerfile), `clippy` sauber, Integrationstest `server/tests/api.rs` gegen echtes PostgreSQL 16 grün (Anmeldung, Einladung mit Commit-Reveal, Mitglieder, Nachrichten, WebSocket, Blobs, KeyPackages, Backups, Ablauf, Rate-Limits). `ed25519-dalek` auf 3 angehoben (RUSTSEC-2026-0620).
-- `Cargo.lock` für Kern und Server liegen bei. Action-Commits sind festgeschrieben. Image-Digests noch nicht: dafür einmal `./tool/pin.sh` auf einem Rechner mit Docker ausführen.
-- `app`: Flutter war in der Bauumgebung nicht verfügbar. Der Code wurde von Hand gegen die Lint-Regeln geprüft. **Erster echter Lauf ist die CI** (`flutter analyze`, `flutter test`) bzw. der Workflow „Apps bauen“.
-- Neu: `.github/workflows/apps.yml` baut APK, AAB und IPA in der Cloud, optional direkt zu TestFlight. `deploy/einrichten.sh` richtet den Server mit einem Befehl ein.
+Stand 07.12.2026. **Anfangen mit `ANLEITUNG.md`.**
+- **Kern-Version läuft:** Kreis, Einladung mit Sicherheitsnummer, MLS-Verschlüsselung mit Schlüsselwechsel, Status, Bitten, Notruf, Chat, Push. Details und bewusste Abweichungen vom Konzept: `docs/SECURITY_REVIEW.md`, achte Runde.
+- **Geprüft bei jedem Push (`.github/workflows/ci.yml`):** Kern (27 Tests), Kern gegen echten Relay (`core/tests/e2e.rs`, mit Angriffsfällen), Relay gegen echtes PostgreSQL, App (Oberflächen-Tests und ein Durchlauf über Dart, Rust-Bibliothek und Relay), `cargo audit`, Docker-Image.
+- **Apps bauen:** `.github/workflows/apps.yml` baut APK, AAB und IPA und eine Installationsseite für den eigenen Server. `.github/workflows/geraetetest.yml` startet die App im Android-Emulator und iPhone-Simulator.
+- **Aufbau der App:** Die gesamte Logik (Verschlüsselung, Protokoll, Daten) liegt in `core/src/engine.rs` und kommt ohne Netzwerk aus: Sie sagt der App, welche Anfrage an den Relay geht (`poll`), und bekommt die Antwort zurück (`complete`). Die App (`app/lib/`) zeigt nur an und überträgt. Verbindung über `app/native/kissenpost_core` (dart:ffi, Schlüsselspeicher, Push).
+- Image-Digests sind noch nicht festgeschrieben: einmal `./tool/pin.sh` auf einem Rechner mit Docker ausführen.
 
 Offen laut `docs/ROADMAP.md`:
-1. Phase 0 Rest: flutter_rust_bridge verdrahten (`core` in die App).
-2. Phase 1/2: restliche Screens nach Prototyp, Texte nach `lib/l10n/app_de.arb`, Schriften als TTF einbinden.
-3. Phase 3: OpenMLS-Gruppen, SQLCipher, Automerge, 24-h-Schlüsselwechsel. Die deutsche Wortliste (`core/assets/wordlist_de.txt`) liegt vor und muss vor dem Start einmal gegengelesen werden.
-4. Phase 4: Outbox, Sync und Push-Empfang in der App (Server-Seite steht). Notruf-Wiederholung bis zur Bestätigung im Client.
-5. Phase 5/6: Widgets, Sperrbildschirm, Siri, kritische Warnungen, Barrierefreiheits-Audit, Pen-Test, Medizinprodukt-Prüfung.
+1. Phase 2 Rest: Planer, Aufgaben, Einkauf, Medikamente, Wiki, Notizen, Tagebuch, Arztbericht, Ruhe-Bildschirm (die Daten passen ohne Änderung am Kern in die Sammlungen von `doc.rs`).
+2. Phase 3 Rest: Wiederherstellung (12 Wörter, Backup auf dem Relay), eigene Gruppen je Bereich (Tagebuch, temporäre Gäste), mehrere Geräte je Person, App-Sperre.
+3. Phase 5: Widgets, Sprachbefehle, kritische Warnungen (Antrag bei Apple), Swift Package Manager für das eigene Plugin (Flutter kündigt CocoaPods ab).
+4. Phase 6: Pen-Test, Krypto-Review, rechtliche Punkte (`docs/REGULATORY.md`).
