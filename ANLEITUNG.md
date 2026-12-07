@@ -14,19 +14,22 @@ Diese Seite sagt dir, was fertig ist und was du noch tun musst. Die Details steh
 | Mitglied entfernen, Kreis verlassen, Gerät zurücksetzen | fertig |
 | Push bei geschlossener App (iPhone und Android) | eingebaut, braucht Schlüssel von Apple bzw. Firebase (siehe unten) |
 | Daten auf dem Gerät verschlüsselt, Schlüssel im Schlüsselspeicher des Handys | fertig |
-| Alltag: Termine, Aufgaben, Einkauf, Medikamente (mit „Genommen“ für heute), Wiki, Notizen | fertig, alle im Kreis sehen sie |
-| Tagebuch, private Notizen, Arztbericht (als Text zum Kopieren) | fertig, nur auf dem eigenen Gerät |
+| Alltag: Tagesplan, Termine, Aufgaben, Einkauf, Übergabe, Besuchsregeln, Wiki, Notizen | fertig, alle im Kreis sehen sie |
+| Bitten gezielt an eine Person, mit Ablaufzeit | fertig |
+| Bereich für Vertraute: Medikamente (mit „Genommen“), Fristen, Fragen an die Ärztin | fertig. Eigene Verschlüsselung: Nur wen die gepflegte Person unter **Kreis** als vertraut wählt (Schild-Symbol), bekommt die Schlüssel |
+| Tagebuch, private Notizen, Arztbericht (als Text zum Kopieren) | fertig, nur auf dem eigenen Gerät. Das Tagebuch lässt sich mit den Vertrauten teilen (nur lesen) |
 | Ruhe-Bildschirm | fertig |
-| App-Sperre mit PIN, Notruf vom Sperrbildschirm mit 5 Sekunden Countdown | fertig |
+| App-Sperre mit PIN, Face ID oder Fingerabdruck, Notruf vom Sperrbildschirm mit 5 Sekunden Countdown | fertig |
+| Schutz vor Bildschirmfotos (Android) und verdeckter Inhalt in der App-Übersicht (beide) | fertig |
 | Mitverwaltung: eine Vertrauensperson kann den Kreis mitverwalten und dich nach Handyverlust zurückholen | fertig |
-| Entsperren mit Face ID oder Fingerabdruck, Wiederherstellung mit 12 Wörtern, mehrere Geräte pro Person | noch offen |
-| Getrennte Bereiche (z. B. Medikamente nur für Vertraute), temporäre Gäste, Bitten mit Ablaufzeit | noch offen |
+| Sicherung mit zwölf Wörtern (**Mehr**, Sicherung) und Einspielen auf einem neuen Handy | fertig |
+| Temporäre Gäste, mehrere Geräte pro Person | noch offen |
 | Sprachnachrichten, Fotos, Dokumente | noch offen |
-| Widgets, Sprachbefehle, Notruf trotz Stummschaltung auf dem iPhone | noch offen (das letzte muss Apple genehmigen) |
+| Widgets, Sprachbefehle, Vorlesen, Gesundheitsdaten vom Handy, Notruf trotz Stummschaltung auf dem iPhone | noch offen (das letzte muss Apple genehmigen) |
 
 **Zum Notruf, bitte lesen:** Er erreicht die anderen nur, wenn der Server läuft, Push eingerichtet ist und die Empfänger Mitteilungen erlaubt haben. Auf Android klingelt er über den Wecker-Kanal auch bei lautlosem Handy, auf dem iPhone bisher nur als „zeitkritische“ Mitteilung. Probiert ihn gemeinsam aus, bevor sich jemand darauf verlässt. Er ersetzt nie den Notruf 112.
 
-**Handy der gepflegten Person verloren oder kaputt:** Hat vorher eine Vertrauensperson die Mitverwaltung bekommen (**Kreis**, Symbol neben dem Namen), lädt sie das neue Handy ein und entfernt das alte. Ohne Mitverwaltung ist der Kreis nicht wiederherstellbar, dann legt ihr einen neuen an. Tagebuch und private Notizen liegen nur auf dem jeweiligen Gerät und gehen mit ihm verloren.
+**Handy verloren oder kaputt:** Am besten hast du vorher eine Sicherung gemacht (**Mehr**, Sicherung): eine verschlüsselte Datei plus zwölf Wörter auf Papier. Auf dem neuen Handy wählst du beim Start „Ich habe eine Sicherung“. Tagebuch, Notizen und Einstellungen sind dann wieder da. Ist die Sicherung frisch, auch der Zugang zum Kreis. Ist sie älter (bei der gepflegten Person schon nach etwa einem Tag, weil ihr Handy täglich die Schlüssel erneuert), meldet die App, dass der Zugang fehlt. Dann lädt eine Person mit Mitverwaltung (**Kreis**, Symbol neben dem Namen) das neue Handy ein. Ohne Sicherung und ohne Mitverwaltung ist der Kreis nicht wiederherstellbar.
 
 ## Deine Schritte
 

@@ -179,8 +179,8 @@ Der Kern (`core/src/engine.rs`) setzt jetzt Kreis, Beitritt und Abgleich um. Gep
 | Automerge | Änderungsliste in der Reihenfolge des Relays | einfacher und eindeutig. Wer länger offline ist als `MESSAGE_RETENTION_DAYS`, verliert den Anschluss und muss neu beitreten |
 | Eigene Gruppen je Bereich (Tagebuch, temporär, direkt) | eine Gruppe je Kreis | alle Mitglieder lesen alles. Rollen wirken noch nicht kryptografisch |
 | Sperrliste für entfernte Geräte | fehlt | Wiederbeitritt braucht ohnehin eine neue Einladung und die Bestätigung der gepflegten Person |
-| Wiederherstellung (12 Wörter, Vertrauenspersonen), Backup | fehlt in der App | Verliert die gepflegte Person ihr Gerät, ist der Kreis verloren |
-| App-Sperre, Screenshot-Schutz | fehlt | Schutz nur durch die Gerätesperre |
+| Wiederherstellung (12 Wörter), Backup | seit Runde 11 in der App (Datei plus zwölf Wörter). Shamir-Teilung an Vertrauenspersonen fehlt | siehe Runde 11 |
+| App-Sperre, Screenshot-Schutz | seit Runde 9 und 11 vorhanden | |
 | Zertifikat-Pinning | fehlt | es gilt die normale TLS-Prüfung des Betriebssystems |
 | Kritische Warnungen (iPhone) | fehlt, braucht Freigabe von Apple | Notruf kommt als zeitkritische Mitteilung, nicht bei Stummschaltung/Fokus |
 | Texte in `app_de.arb` | Texte stehen noch im Code | nur eine Sprache, kein Sicherheitsthema |
@@ -214,3 +214,16 @@ Medikamente, Einnahmeprotokoll, Fragen an die Ärztin und Fristen liegen jetzt i
 | 80 | Mittel | Entzug | Vertrauen zurücknehmen oder Mitglied entfernen | Das Gerät fliegt aus der Gruppe, der Bereich bekommt sofort neue Schlüssel, das entfernte Gerät löscht seinen Stand. Wer den Pflegekreis verlässt oder entfernt wird, verliert auch den zweiten Speicher |
 | 81 | Niedrig | Kern | Mehrere Speicher gleichzeitig offen | Plätze mit festem Namensmuster. Dieselbe Datei lässt sich nicht zweimal öffnen |
 | 82 | Niedrig | Mitteilungen | Das zweite Gerät hat kein Push-Token | Änderungen im Bereich wecken niemanden. Sie erscheinen beim nächsten Öffnen. Erinnerungen an Medikamente rechnet das Gerät selbst |
+
+
+## Elfte Runde (07.12.2026): Sicherung, Bildschirmschutz
+
+| # | Schwere | Bereich | Befund / Entscheidung | Lösung |
+|---|---|---|---|---|
+| 83 | Hoch | Sicherung | Die Sicherung enthält die Identität des Geräts und alle Schlüssel | XChaCha20-Poly1305 mit einem Schlüssel aus zwölf Wörtern (128 bit Zufall, Prüfsumme, HKDF). Die Wörter werden nur angezeigt, nie gespeichert. Die App sagt deutlich: Wer Datei und Wörter hat, liest alles. Test `sicherung_einspielen` |
+| 84 | Mittel | Sicherung | Einspielen darf keinen laufenden Kreis überschreiben und bei falschen Wörtern nichts zerstören | Erst entschlüsseln und prüfen, dann schreiben. Nur auf einem Gerät ohne Kreis (`state`) |
+| 85 | Mittel | Sicherung | Ein alter Stand kann dem Kreis nicht mehr folgen, wenn das Gerät nach der Sicherung selbst Schlüssel erneuert hat. Früher hätte es still nichts mehr empfangen | Nach dem Einspielen erkennt der Kern Nachrichten aus einer Epoche, die er nicht erreichen kann, und meldet den Zugang als verloren. Eigene Daten bleiben. Der Kreis braucht dann eine neue Einladung |
+| 86 | Mittel | Sicherung | Zwei Geräte mit derselben Identität (altes Handy läuft weiter) bringen den Stand durcheinander | Hinweis in der Anleitung: Sicherung ist für Umzug und Verlust gedacht. Offen: altes Gerät beim Einspielen automatisch abmelden |
+| 87 | Niedrig | Sicherung | Das Push-Token gehört zum alten Gerät | Wird beim Einspielen gelöscht, das neue Gerät meldet sein eigenes |
+| 88 | Niedrig | Bildschirm | Inhalte in Bildschirmfotos, Aufzeichnungen und der App-Übersicht | Android: `FLAG_SECURE`. iPhone: Inhalt wird verdeckt, sobald die App nicht aktiv ist. Bildschirmfotos lassen sich auf dem iPhone nicht verhindern |
+| 89 | Niedrig | Dateidialog | Lesen fremder Dateien | Nur über den Dateidialog des Systems, höchstens 64 MB, Inhalt wird vor dem Einspielen geprüft |
