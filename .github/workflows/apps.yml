@@ -114,7 +114,8 @@ jobs:
           flutter build apk --release --build-number=${{ github.run_number }} --dart-define=RELAY_URL="$RELAY_URL"
           flutter build appbundle --release --build-number=${{ github.run_number }} --dart-define=RELAY_URL="$RELAY_URL"
           # Der Kern muss in der APK stecken, sonst startet die App nicht
-          unzip -l build/app/outputs/flutter-apk/app-release.apk | grep libkissenpost_core.so
+          unzip -l build/app/outputs/flutter-apk/app-release.apk > "$RUNNER_TEMP/inhalt.txt"
+          grep libkissenpost_core.so "$RUNNER_TEMP/inhalt.txt"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -163,7 +164,8 @@ jobs:
           if [ -f pubspec.lock ]; then flutter pub get --enforce-lockfile; else flutter pub get; fi
           flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=RELAY_URL="$RELAY_URL"
           # Der Kern muss im Programm stecken, sonst startet die App nicht
-          nm -gU build/ios/iphoneos/Runner.app/Frameworks/kissenpost_core.framework/kissenpost_core | grep -q kp_call
+          nm -gU build/ios/iphoneos/Runner.app/Frameworks/kissenpost_core.framework/kissenpost_core > "$RUNNER_TEMP/symbole.txt"
+          grep -q kp_call "$RUNNER_TEMP/symbole.txt"
 
       - name: Apple-Zugang einrichten
         id: apple

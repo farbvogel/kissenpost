@@ -24,7 +24,17 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: test -f assets/wordlist_de.txt
-      - run: cargo install cargo-audit --locked && cargo audit
+
+  # Bekannte Sicherheitslücken in den Bausteinen (Ausnahmen mit Begründung: */.cargo/audit.toml)
+  audit:
+    runs-on: ubuntu-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo install cargo-audit --locked
+      - run: cd core && cargo audit
+      - run: cd server && cargo audit
 
   # Kern gegen echten Relay: Kreis anlegen, Beitritt mit Sicherheitsnummer, Abgleich, Schlüsselwechsel, Entfernen
   e2e:
@@ -82,7 +92,6 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: cargo install cargo-audit --locked && cargo audit
       - run: docker build -t kissenpost-relay .
 
   app:
