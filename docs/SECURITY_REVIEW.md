@@ -187,3 +187,16 @@ Der Kern (`core/src/engine.rs`) setzt jetzt Kreis, Beitritt und Abgleich um. Gep
 | Mehrere Geräte je Person | fehlt | jedes Gerät ist ein eigenes Mitglied |
 
 Weiterhin gilt: Vor echter Nutzung mit Gesundheitsdaten externer Pen-Test und Krypto-Review. Der neue Kern ist dafür der wichtigste Prüfgegenstand.
+
+
+## Neunte Runde (07.12.2026): Alltag, App-Sperre, Mitverwaltung
+
+| # | Schwere | Bereich | Befund / Entscheidung | Lösung |
+|---|---|---|---|---|
+| 70 | Hoch | Lieferkette | `serde_json` 1.0.156: RUSTSEC-2026-0649 und -0650 (Stapelüberlauf beim Lesen fremder JSON-Daten), betrifft Kern und Relay | 1.0.157 in beiden |
+| 71 | Mittel | Privatsphäre | Solange es nur eine Gruppe je Kreis gibt, kann das Tagebuch nicht kryptografisch vor Pflegenden verborgen werden | Tagebuch, private Notizen und Arztbericht liegen nur auf dem eigenen Gerät (verschlüsselt, nie gesendet). Test: Eintragen erzeugt keine Nachricht an den Kreis |
+| 72 | Mittel | Privatsphäre | Medikamente sollten laut Konzept nur Vertraute sehen (Gruppe `full`) | Offen: derzeit sehen alle Mitglieder des Kreises die Medikamente. Steht so in der App |
+| 73 | Mittel | Verfügbarkeit | Verlust des Geräts der gepflegten Person zerstörte den Kreis | Mitverwaltung (`grant_admin`): nur durch die Verwaltung, erst beim Relay, dann als Änderung im Kreis. Test `mitverwaltung_rettet_den_kreis`. Risiko: Mitverwaltende können auch die gepflegte Person entfernen. Rückfrage in der App nennt das |
+| 74 | Mittel | App-Sperre | PIN-Sperre ist eine Bildschirmsperre, keine zweite Verschlüsselung: Der Speicherschlüssel liegt weiter im Schlüsselspeicher des Geräts | PIN als Argon2id-Hash im verschlüsselten Speicher, Wartezeiten ab 5 Fehlversuchen (übersteht Neustart), Sperren beim Verlassen der App. Offen: PIN in die Schlüsselableitung einbeziehen, Biometrie, Screenshot-Schutz |
+| 75 | Niedrig | Notruf | Notruf vom Sperrbildschirm ohne PIN | Wie vorgeschrieben mit 5 Sekunden Countdown und Abbrechen, nur für die gepflegte Person. Eingehende Notrufe sind auch gesperrt sichtbar und lassen sich bestätigen |
+| 76 | Niedrig | Notruf | Notruf-Hinweis fehlte auf Unterseiten | Steht jetzt auf jeder Seite oben (`SosBanners` in `KpPage`) |

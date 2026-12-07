@@ -43,7 +43,8 @@ Stand 07.12.2026. **Anfangen mit `ANLEITUNG.md`.**
 - Image-Digests sind noch nicht festgeschrieben: einmal `./tool/pin.sh` auf einem Rechner mit Docker ausführen.
 
 Offen laut `docs/ROADMAP.md`:
-1. Phase 2 Rest: Planer, Aufgaben, Einkauf, Medikamente, Wiki, Notizen, Tagebuch, Arztbericht, Ruhe-Bildschirm (die Daten passen ohne Änderung am Kern in die Sammlungen von `doc.rs`).
-2. Phase 3 Rest: Wiederherstellung (12 Wörter, Backup auf dem Relay), eigene Gruppen je Bereich (Tagebuch, temporäre Gäste), mehrere Geräte je Person, App-Sperre.
+1. Phase 2 Rest: Wochenplan mit Zeitblöcken, Übergabe, Fristen, Ordner (Dokumente), Sprachnachrichten und Bilder (Blobs), Bitten mit Ablaufzeit und direktem Empfänger, Besuchsregeln als eigene Ansicht. Fertig sind Termine, Aufgaben, Einkauf, Medikamente, Wiki, Notizen, Tagebuch, Arztbericht, Ruhe-Bildschirm (`app/lib/features/daily/`, eine Liste ist eine `ListSpec` in `daily_page.dart`).
+2. Phase 3 Rest: Wiederherstellung (12 Wörter, Backup auf dem Relay), eigene Gruppen je Bereich (Tagebuch teilen, temporäre Gäste, Medikamente nur für Vertraute), mehrere Geräte je Person, Entsperren per Biometrie. Fertig: PIN-Sperre (`lock_*` im Kern), Mitverwaltung (`grant_admin`).
 3. Phase 5: Widgets, Sprachbefehle, kritische Warnungen (Antrag bei Apple), Swift Package Manager für das eigene Plugin (Flutter kündigt CocoaPods ab).
 4. Phase 6: Pen-Test, Krypto-Review, rechtliche Punkte (`docs/REGULATORY.md`).
+5. Aufräumen: Texte aus dem Code nach `lib/l10n/app_de.arb` (Regel aus `CLAUDE.md`, bisher nicht umgesetzt), Material-Import auf `package:material_ui` umstellen.

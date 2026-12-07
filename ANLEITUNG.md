@@ -14,13 +14,19 @@ Diese Seite sagt dir, was fertig ist und was du noch tun musst. Die Details steh
 | Mitglied entfernen, Kreis verlassen, Gerät zurücksetzen | fertig |
 | Push bei geschlossener App (iPhone und Android) | eingebaut, braucht Schlüssel von Apple bzw. Firebase (siehe unten) |
 | Daten auf dem Gerät verschlüsselt, Schlüssel im Schlüsselspeicher des Handys | fertig |
-| Planer, Aufgaben, Einkauf, Medikamente, Wiki, Notizen, Tagebuch, Arztbericht | noch offen |
-| App-Sperre (Face ID, PIN), Wiederherstellung mit 12 Wörtern, mehrere Geräte pro Person | noch offen |
+| Alltag: Termine, Aufgaben, Einkauf, Medikamente (mit „Genommen“ für heute), Wiki, Notizen | fertig, alle im Kreis sehen sie |
+| Tagebuch, private Notizen, Arztbericht (als Text zum Kopieren) | fertig, nur auf dem eigenen Gerät |
+| Ruhe-Bildschirm | fertig |
+| App-Sperre mit PIN, Notruf vom Sperrbildschirm mit 5 Sekunden Countdown | fertig |
+| Mitverwaltung: eine Vertrauensperson kann den Kreis mitverwalten und dich nach Handyverlust zurückholen | fertig |
+| Entsperren mit Face ID oder Fingerabdruck, Wiederherstellung mit 12 Wörtern, mehrere Geräte pro Person | noch offen |
+| Getrennte Bereiche (z. B. Medikamente nur für Vertraute), temporäre Gäste, Bitten mit Ablaufzeit | noch offen |
+| Sprachnachrichten, Fotos, Dokumente | noch offen |
 | Widgets, Sprachbefehle, Notruf trotz Stummschaltung auf dem iPhone | noch offen (das letzte muss Apple genehmigen) |
 
 **Zum Notruf, bitte lesen:** Er erreicht die anderen nur, wenn der Server läuft, Push eingerichtet ist und die Empfänger Mitteilungen erlaubt haben. Auf Android klingelt er über den Wecker-Kanal auch bei lautlosem Handy, auf dem iPhone bisher nur als „zeitkritische“ Mitteilung. Probiert ihn gemeinsam aus, bevor sich jemand darauf verlässt. Er ersetzt nie den Notruf 112.
 
-**Geht das Handy der gepflegten Person verloren oder wird die App dort gelöscht, ist der Kreis nicht wiederherstellbar** (die Wiederherstellung fehlt noch). Dann legt ihr einen neuen Kreis an.
+**Handy der gepflegten Person verloren oder kaputt:** Hat vorher eine Vertrauensperson die Mitverwaltung bekommen (**Kreis**, Symbol neben dem Namen), lädt sie das neue Handy ein und entfernt das alte. Ohne Mitverwaltung ist der Kreis nicht wiederherstellbar, dann legt ihr einen neuen an. Tagebuch und private Notizen liegen nur auf dem jeweiligen Gerät und gehen mit ihm verloren.
 
 ## Deine Schritte
 
